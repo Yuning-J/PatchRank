@@ -1,0 +1,660 @@
+{
+  "id": "s3_ics_scada",
+  "snapshot_date": "2024-08-08",
+  "provenance": "Legacy Scenario 3 and Table AS3vulnerabilities; dated signals: day-sealed schema-7 b4411a2767ffaab18e75a27d0407a7d1d7bc80a9a5051b9c3a6b2690a4bb202b",
+  "hosts": [
+    "h-vpn",
+    "h-web",
+    "h-ws",
+    "h-hdb",
+    "h-hmi",
+    "h-ews",
+    "h-plc"
+  ],
+  "assets": [
+    {
+      "id": "vpn",
+      "name": "VPN Server",
+      "host": "h-vpn",
+      "biz_level": 3,
+      "zone": "Enterprise"
+    },
+    {
+      "id": "web",
+      "name": "Web Server",
+      "host": "h-web",
+      "biz_level": 3,
+      "zone": "Enterprise"
+    },
+    {
+      "id": "ws",
+      "name": "Workstation",
+      "host": "h-ws",
+      "biz_level": 4,
+      "zone": "Enterprise"
+    },
+    {
+      "id": "hdb",
+      "name": "Historian Database",
+      "host": "h-hdb",
+      "biz_level": 5,
+      "zone": "Industrial"
+    },
+    {
+      "id": "hmi",
+      "name": "Human Machine Interface",
+      "host": "h-hmi",
+      "biz_level": 5,
+      "zone": "Industrial"
+    },
+    {
+      "id": "ews",
+      "name": "Engineering Workstation",
+      "host": "h-ews",
+      "biz_level": 5,
+      "zone": "Industrial"
+    },
+    {
+      "id": "plc",
+      "name": "PLC",
+      "host": "h-plc",
+      "biz_level": 6,
+      "zone": "Field"
+    }
+  ],
+  "components": [
+    {
+      "id": "vpn.platform",
+      "asset": "vpn",
+      "product": "Pulse Connect Secure",
+      "version": "legacy case deployment",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "vpn.service",
+      "asset": "vpn",
+      "product": "VPN Server service",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "web.platform",
+      "asset": "web",
+      "product": "Microsoft IIS",
+      "version": "legacy case deployment",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "web.service",
+      "asset": "web",
+      "product": "Web Server service",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "ws.platform",
+      "asset": "ws",
+      "product": "Microsoft Windows",
+      "version": "legacy case deployment",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "ws.service",
+      "asset": "ws",
+      "product": "Workstation service",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "hdb.platform",
+      "asset": "hdb",
+      "product": "Microsoft SQL Server historian database",
+      "version": "legacy case deployment",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "hdb.service",
+      "asset": "hdb",
+      "product": "Historian Database service",
+      "version": "fixture",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "hmi.platform",
+      "asset": "hmi",
+      "product": "Siemens SIMATIC WinCC",
+      "version": "legacy case deployment",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "hmi.service",
+      "asset": "hmi",
+      "product": "Human Machine Interface service",
+      "version": "fixture",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "ews.platform",
+      "asset": "ews",
+      "product": "Siemens SIMATIC PCS 7 / WinCC",
+      "version": "legacy case deployment",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "ews.service",
+      "asset": "ews",
+      "product": "Engineering Workstation service",
+      "version": "fixture",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "plc.platform",
+      "asset": "plc",
+      "product": "Siemens SIMATIC S7-300/S7-400 firmware",
+      "version": "legacy case deployment",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "plc.service",
+      "asset": "plc",
+      "product": "PLC service",
+      "version": "fixture",
+      "cost": 4,
+      "downtime_hours": 2.0
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "vpn.platform:CVE-2019-11510",
+      "asset": "vpn",
+      "component": "vpn.platform",
+      "cve": "CVE-2019-11510",
+      "av": "N",
+      "cvss": 10.0,
+      "exploitability": 3.9,
+      "impact": 6.0,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; specified VPN subscore correction; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.9738,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "ivanti:connect_secure"
+      ]
+    },
+    {
+      "id": "web.platform:CVE-2017-7269",
+      "asset": "web",
+      "component": "web.platform",
+      "cve": "CVE-2017-7269",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; specified public evidence correction; archived CVSS vector date 2024-07-25",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-07-25",
+      "epss": 0.97321,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": []
+    },
+    {
+      "id": "ws.platform:CVE-2017-0143",
+      "asset": "ws",
+      "component": "ws.platform",
+      "cve": "CVE-2017-0143",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": true,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-07-25",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-07-25",
+      "epss": 0.95988,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:server_message_block",
+        "philips:intellispace_portal",
+        "siemens:acuson_p300_firmware",
+        "siemens:acuson_p500_firmware",
+        "siemens:acuson_sc2000_firmware",
+        "siemens:acuson_x700_firmware",
+        "siemens:syngo_sc2000_firmware",
+        "siemens:tissue_preparation_system_firmware",
+        "siemens:versant_kpcr_molecular_system_firmware",
+        "siemens:versant_kpcr_sample_prep_firmware"
+      ]
+    },
+    {
+      "id": "ws.platform:CVE-2017-8692",
+      "asset": "ws",
+      "component": "ws.platform",
+      "cve": "CVE-2017-8692",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 1.62014556,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.0/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.16349,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:windows_10",
+        "microsoft:windows_rt_8.1",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016"
+      ]
+    },
+    {
+      "id": "hdb.platform:CVE-2021-1636",
+      "asset": "hdb",
+      "component": "hdb.platform",
+      "cve": "CVE-2021-1636",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-12-29",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-12-29",
+      "epss": 0.00157,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:sql_server"
+      ]
+    },
+    {
+      "id": "hdb.platform:CVE-2023-21528",
+      "asset": "hdb",
+      "component": "hdb.platform",
+      "cve": "CVE-2023-21528",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-02-14",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-02-14",
+      "epss": 0.00068,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:sql_server"
+      ]
+    },
+    {
+      "id": "hmi.platform:CVE-2016-5743",
+      "asset": "hmi",
+      "component": "hmi.platform",
+      "cve": "CVE-2016-5743",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.04346,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "siemens:simatic_batch",
+        "siemens:simatic_openpcs_7",
+        "siemens:simatic_wincc"
+      ]
+    },
+    {
+      "id": "ews.platform:CVE-2019-10922",
+      "asset": "ews",
+      "component": "ews.platform",
+      "cve": "CVE-2019-10922",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.00342,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "siemens:simatic_pcs_7",
+        "siemens:simatic_wincc"
+      ]
+    },
+    {
+      "id": "plc.platform:CVE-2016-8673",
+      "asset": "plc",
+      "component": "plc.platform",
+      "cve": "CVE-2016-8673",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.00108,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "siemens:simatic_cp_343-1_firmware",
+        "siemens:simatic_cp_443-1_firmware",
+        "siemens:simatic_s7_300_cpu_firmware",
+        "siemens:simatic_s7_400_cpu_firmware"
+      ]
+    },
+    {
+      "id": "plc.platform:CVE-2016-9159",
+      "asset": "plc",
+      "component": "plc.platform",
+      "cve": "CVE-2016-9159",
+      "av": "N",
+      "cvss": 5.9,
+      "exploitability": 2.2211673,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.0/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.002,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "siemens:simatic_s7-300_cpu_firmware",
+        "siemens:simatic_s7-400_cpu_firmware"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "dependent": "vpn.service",
+      "prerequisite": "vpn.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "web.service",
+      "prerequisite": "web.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "ws.service",
+      "prerequisite": "ws.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "hdb.service",
+      "prerequisite": "hdb.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "hmi.service",
+      "prerequisite": "hmi.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "ews.service",
+      "prerequisite": "ews.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "plc.service",
+      "prerequisite": "plc.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "hdb.service",
+      "prerequisite": "plc.service",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "hmi.service",
+      "prerequisite": "plc.service",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "ews.service",
+      "prerequisite": "plc.service",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.8
+    }
+  ],
+  "network": [
+    {
+      "source": "EXT",
+      "target": "vpn",
+      "access": 0.93,
+      "mitigation": 0.95,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "EXT",
+      "target": "web",
+      "access": 0.9,
+      "mitigation": 0.87,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "vpn",
+      "target": "ws",
+      "access": 0.85,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "ws",
+      "target": "vpn",
+      "access": 0.85,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "web",
+      "target": "ws",
+      "access": 0.85,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "ws",
+      "target": "web",
+      "access": 0.85,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "ws",
+      "target": "hdb",
+      "access": 0.79,
+      "mitigation": 0.25,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "hdb",
+      "target": "ws",
+      "access": 0.79,
+      "mitigation": 0.25,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "hdb",
+      "target": "plc",
+      "access": 0.83,
+      "mitigation": 0.18,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "plc",
+      "target": "hdb",
+      "access": 0.83,
+      "mitigation": 0.18,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "ws",
+      "target": "hmi",
+      "access": 0.79,
+      "mitigation": 0.25,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "hmi",
+      "target": "ws",
+      "access": 0.79,
+      "mitigation": 0.25,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "hmi",
+      "target": "plc",
+      "access": 0.83,
+      "mitigation": 0.18,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "plc",
+      "target": "hmi",
+      "access": 0.83,
+      "mitigation": 0.18,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "ws",
+      "target": "ews",
+      "access": 0.79,
+      "mitigation": 0.25,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "ews",
+      "target": "ws",
+      "access": 0.79,
+      "mitigation": 0.25,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "ews",
+      "target": "plc",
+      "access": 0.83,
+      "mitigation": 0.18,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "plc",
+      "target": "ews",
+      "access": 0.83,
+      "mitigation": 0.18,
+      "baseline": 0.04,
+      "forwarding": false
+    }
+  ],
+  "external_entries": [
+    "vpn",
+    "web"
+  ]
+}

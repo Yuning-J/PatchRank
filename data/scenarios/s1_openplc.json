@@ -1,0 +1,288 @@
+{
+  "id": "s1_openplc",
+  "snapshot_date": "2024-08-08",
+  "provenance": "Legacy Scenario 1 and Figure openPLC; dated signals: day-sealed schema-7 b4411a2767ffaab18e75a27d0407a7d1d7bc80a9a5051b9c3a6b2690a4bb202b",
+  "hosts": [
+    "h-plc"
+  ],
+  "assets": [
+    {
+      "id": "plc",
+      "name": "OpenPLC Controller",
+      "host": "h-plc",
+      "biz_level": 6,
+      "zone": "Field"
+    }
+  ],
+  "components": [
+    {
+      "id": "plc.os",
+      "asset": "plc",
+      "product": "Ubuntu Server",
+      "version": "14.04 LTS",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "plc.node1",
+      "asset": "plc",
+      "product": "Node.js",
+      "version": "0.10.25:1.2",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "plc.node2",
+      "asset": "plc",
+      "product": "Node.js",
+      "version": "0.10.25:1",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "plc.ssl1",
+      "asset": "plc",
+      "product": "OpenSSL",
+      "version": "branch A (legacy 1.0.0f:2.27)",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "plc.ssl2",
+      "asset": "plc",
+      "product": "OpenSSL",
+      "version": "1.0.1f",
+      "cost": 4,
+      "downtime_hours": 2.0
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "plc.ssl1:CVE-2018-0734",
+      "asset": "plc",
+      "component": "plc.ssl1",
+      "cve": "CVE-2018-0734",
+      "av": "N",
+      "cvss": 5.9,
+      "exploitability": 2.2211673,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-08-29",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2022-08-29",
+      "epss": 0.00342,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "netapp:cloud_backup",
+        "netapp:cn1610_firmware",
+        "netapp:oncommand_unified_manager",
+        "netapp:santricity_smi-s_provider",
+        "netapp:snapcenter",
+        "netapp:steelstore",
+        "netapp:storage_automation_store",
+        "nodejs:node.js",
+        "openssl:openssl",
+        "oracle:api_gateway",
+        "oracle:e-business_suite_technology_stack",
+        "oracle:enterprise_manager_base_platform",
+        "oracle:enterprise_manager_ops_center",
+        "oracle:mysql_enterprise_backup",
+        "oracle:peoplesoft_enterprise_peopletools",
+        "oracle:primavera_p6_professional_project_management",
+        "oracle:tuxedo"
+      ]
+    },
+    {
+      "id": "plc.ssl1:CVE-2018-5407",
+      "asset": "plc",
+      "component": "plc.ssl1",
+      "cve": "CVE-2018-5407",
+      "av": "L",
+      "cvss": 4.7,
+      "exploitability": 1.04832948,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.00061,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "nodejs:node.js",
+        "openssl:openssl",
+        "oracle:api_gateway",
+        "oracle:application_server",
+        "oracle:enterprise_manager_base_platform",
+        "oracle:enterprise_manager_ops_center",
+        "oracle:mysql_enterprise_backup",
+        "oracle:peoplesoft_enterprise_peopletools",
+        "oracle:primavera_p6_enterprise_project_portfolio_management",
+        "oracle:tuxedo",
+        "oracle:vm_virtualbox",
+        "redhat:enterprise_linux_desktop",
+        "redhat:enterprise_linux_server",
+        "redhat:enterprise_linux_server_aus",
+        "redhat:enterprise_linux_server_eus",
+        "redhat:enterprise_linux_server_tus",
+        "redhat:enterprise_linux_workstation",
+        "tenable:nessus"
+      ]
+    },
+    {
+      "id": "plc.ssl2:CVE-2014-0160",
+      "asset": "plc",
+      "component": "plc.ssl2",
+      "cve": "CVE-2014-0160",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.97354,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "broadcom:symantec_messaging_gateway",
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "filezilla-project:filezilla_server",
+        "intellian:v100_firmware",
+        "intellian:v60_firmware",
+        "mitel:micollab",
+        "mitel:mivoice",
+        "openssl:openssl",
+        "opensuse:opensuse",
+        "redhat:enterprise_linux_desktop",
+        "redhat:enterprise_linux_server",
+        "redhat:enterprise_linux_server_aus",
+        "redhat:enterprise_linux_server_eus",
+        "redhat:enterprise_linux_server_tus",
+        "redhat:enterprise_linux_workstation",
+        "redhat:gluster_storage",
+        "redhat:storage",
+        "redhat:virtualization",
+        "ricon:s9922l_firmware",
+        "siemens:application_processing_engine_firmware",
+        "siemens:cp_1543-1_firmware",
+        "siemens:elan-8.2",
+        "siemens:simatic_s7-1500_firmware",
+        "siemens:simatic_s7-1500t_firmware",
+        "siemens:wincc_open_architecture",
+        "splunk:splunk"
+      ]
+    },
+    {
+      "id": "plc.ssl2:CVE-2014-0076",
+      "asset": "plc",
+      "component": "plc.ssl2",
+      "cve": "CVE-2014-0076",
+      "av": "L",
+      "cvss": 2.8,
+      "exploitability": 1.3,
+      "impact": 1.4,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; no dated v3 vector; legacy CVSS subscores and fixture AV",
+      "cvss_vector": null,
+      "cvss_vector_date": null,
+      "epss": 0.00046,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "openssl:openssl"
+      ]
+    },
+    {
+      "id": "plc.node1:CVE-2016-5325",
+      "asset": "plc",
+      "component": "plc.node1",
+      "cve": "CVE-2016-5325",
+      "av": "N",
+      "cvss": 6.1,
+      "exploitability": 2.83525473,
+      "impact": 2.7267508438373356,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.00437,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "nodejs:node.js",
+        "suse:linux_enterprise"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "dependent": "plc.node1",
+      "prerequisite": "plc.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "plc.node2",
+      "prerequisite": "plc.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "plc.node1",
+      "prerequisite": "plc.ssl1",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "plc.node2",
+      "prerequisite": "plc.ssl2",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.92
+    }
+  ],
+  "network": [
+    {
+      "source": "EXT",
+      "target": "plc",
+      "access": 0.81,
+      "mitigation": 0.8,
+      "baseline": 0.04,
+      "forwarding": false
+    }
+  ],
+  "external_entries": [
+    "plc"
+  ]
+}

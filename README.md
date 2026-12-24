@@ -1,121 +1,83 @@
-# PatchRanking
+# PatchRank (`vulrg`): Prior-Agnostic Dual-Graph Vulnerability Prioritization
 
-<!-- PROJECT LOGO -->
-<br />
-<p align="center">
-  <a href="https://github.com/Yuning-J/PatchRank">
-  </a>
-  <br />
+**PatchRank (`vulrg`)** is a reproducible reference implementation and benchmark suite for **prior-agnostic dual-graph vulnerability patch prioritization and exact counterfactual explanation** across enterprise enclaves, multi-pod networks, and industrial control systems (ICS/SCADA/PLC).
 
-  <!-- Badges -->
-  <img src="https://img.shields.io/github/repo-size/Yuning-J/PatchRank?style=for-the-badge" alt="GitHub repo size" height="25">
-  <img src="https://img.shields.io/github/last-commit/Yuning-J/PatchRank?style=for-the-badge" alt="GitHub last commit" height="25">
-  <br />
-  
-  <h3 align="center"> PatchRank: Multi-Level Explainable Vulnerability Patch Ranking</h3>
-  <p align="left">
-   This project presents a comprehensive framework for risk aggregation and vulnerability prioritization tailored for complex systems, such as industrial control systems (ICS), IoT environments, and enterprise networks. Our method employs a graph-based approach to model system dependencies and attack paths, enabling a multi-level analysis that captures both asset and component-level risks. If you use this tool in your academic work, you can find the citation in the end.
- 
-  </p>
-</p>
+The framework couples:
+1. **A Forwarding-Aware Communication Attack Graph ($G_N$)** — separating permitted intermediate transit forwarding (such as stateful firewall relays) from exploit-mediated terminal target compromise under top-$k$ Noisy-OR route exposure; and
+2. **An Availability-Driven Functional Dependency Graph ($G_{\mathrm{FD}} / G_{\mathrm{prop}}$)** — propagating bounded cross-host service disruption cascades ($H \le 3$ hops) while closing local risk accounting exactly across **deployment instances $\to$ components $\to$ assets $\to$ hosts**.
+
+Every single-instance patch or integer-cost component upgrade receives an **exact three-channel counterfactual explanation card** ($\Delta R_{\mathrm{system}} = \Delta R_{\mathrm{dir}} + \Delta R_{\mathrm{ind}} + \Delta R_{\mathrm{net}}$) with concrete attack-route and cross-host dependency witnesses, accelerated by **component-wise weighted Brandes centrality**, a **route-skipping incremental certificate**, and a **knapsack-guarded cost-bucketed beam optimizer**.
+
+---
+
+## Repository Structure
+
+| Path | Description |
+| --- | --- |
+| `vulrg/` | Core dual-graph risk engine (`model.py`, `optimizer.py`, `paths.py`, `priors.py`, `scenario.py`) and CLI entry point (`__main__.py`) |
+| `data/scenarios/` | Self-contained dated (`2024-08-08`) scenario fixtures (`es_enterprise.json`, `s1_openplc.json`, `s2_network_np.json`, `s3_ics_scada.json`), seeded synthetic `Enterprise-120` generator (`synthetic_generator.py`), and frozen E2 chronological replay summaries (`dated_replay.json`, `dated_replay_attribution.json`) |
+| `experiments/` | Full E1--E6 benchmark runners, stochastic simulator, counterfactual interventions, scalability diagnostics, topology-noise stress tests, vector PDF plotter (`figures.py`), and Markdown report generator (`report.py`) |
+| `tests/` | Automated unit tests for dual-graph accounting, incremental equivalence, guarded knapsack optimization, simulation protocols, and CLI execution |
+| `requirements.txt` | Minimal Python 3.11+ package dependencies (`numpy`, `scipy`, `networkx`, `matplotlib`, `cvss`) |
+
+---
 
 ## Quick Start
 
-### Setup
+### 1. Installation
+
+Requires Python 3.11+:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### Command-Line Usage
+### 2. Command-Line Prioritization & Counterfactual Explanation Cards
 
-PatchRank supports comprehensive command-line analysis with enhanced methodology:
-
-```bash
-# Enhanced asset-level analysis with graph-based risk calculation
-python src/main.py --level asset --data paper_openPLC.json
-
-# Enhanced system-level analysis using paper methodology (R_system = R_network + Σ R_host,hm)
-python src/main.py --level system --data paper_ICS.json
-
-# CVSS-only vulnerability ranking (no sophisticated risk calculation)
-python src/main.py --level asset --data paper_openPLC.json --cvss_only
-```
-
-**Input Files:**
-- Asset-level files: `data/asset_withVul_data/` (e.g., `paper_openPLC.json`)
-- System-level files: `data/asset_withVul_data/` (e.g., `paper_ICS.json`, `paper_ES.json`)
-- Results include risk scores, vulnerability statistics, and prioritized patch recommendations
-
-### Web Interface Demo
-
-<video width="800" controls>
-  <source src="figs/demo_patchRank.mp4" type="video/mp4">
-</video>
-
-PatchRank includes a complete web interface for interactive analysis:
+Rank single-instance patches or integer-cost component upgrades on any built-in benchmark (`ES`, `OpenPLC`, `NP-1`, `NP-1a`, `NP-1b`, `NP-2`, `SCADA`) or custom scenario JSON file:
 
 ```bash
-# Start the API server
-cd UI && python API.py
+# Single-instance prioritization on Enterprise System (ES) with Pure-EPSS node prior
+python -m vulrg --scenario ES --mode instance --prior Pure-EPSS
 
-# In another terminal, start the React frontend
-cd UI/frontend && npm install && npm start
+# Integer-cost component upgrade (bundle) prioritization on NP-1 or SCADA
+python -m vulrg --scenario NP-1 --mode bundle --prior VulRG-EL
+python -m vulrg --scenario SCADA --mode instance --prior Two-tier
 ```
 
-Then navigate to `http://localhost:3000` for the full web interface with:
-- Interactive vulnerability analysis
-- Real-time patch prioritization
-- Shows actual risk reduction values, not just CVSS scores
-- Full support for complex multi-asset systems
+Supported `--prior` choices: `VulRG-EL`, `Two-tier`, `Pure-EPSS`, `Pure-CVSS`.
 
-For detailed setup instructions, see `UI/README.md`.
+### 3. Running the Automated Test Suite
 
-
-## Application Scenario:
-
-### Scenario 1:
-Given an OpenPLC with the following configuration:
-
-<p align="center">
-<img src="https://github.com/Yuning-J/VulRG/blob/main/figs/openPLC.png" alt="System" width="250px">
-</p>
-
-The expected outcome for asset risk calculation and TOP-3 vulnerability ranking using our VulRG are:
-  
 ```bash
-Initial Asset Risk: 2.8561
-
-Top 3 patches:
-1. CVE: CVE-2016-5325, Risk Reduction: 1.523, New Risk: 1.333
-2. CVE: CVE-2014-0160, Risk Reduction: 1.169, New Risk: 1.687  
-3. CVE: CVE-2018-0734, Risk Reduction: 0.098, New Risk: 2.758
+python -m unittest discover -s tests -v
 ```
 
-Compared with the vulnerability ranking purely based on CVSS base-scores:
-  
+### 4. Reproducing the E1--E6 Experimental Suite and Figures
+
+All experiments run completely offline and write JSON/CSV tables, a SHA-256 `manifest.json`, `SUMMARY_REPORT.md`, and vector PDF plots into `results/` (`results/figures/`):
+
 ```bash
-1. CVE ID: CVE-2014-0160 | CVSS Score: 7.5 |  Component: openssl (ID: 2)
-2. CVE ID: CVE-2016-5325 | CVSS Score: 6.1 |  Component: Node.js (ID: 3)
-3. CVE ID: CVE-2018-0734 | CVSS Score: 5.9 |  Component: openssl (ID: 1)
-4. CVE ID: CVE-2018-5407 | CVSS Score: 4.7 |  Component: openssl (ID: 1)
-5. CVE ID: CVE-2014-0076 | CVSS Score: 2.8 |  Component: openssl (ID: 2)
+# Fast smoke verification (512 trials, 1 synthetic seed -> results/smoke/)
+python experiments/run_all.py --quick --workers 4
+
+# Full benchmark suite (5,000 trials, 20 Enterprise-120 seeds, 1,000 bootstrap draws -> results/)
+python experiments/run_all.py --workers 6
+
+# Re-render vector PDF figures from an existing results directory
+python experiments/figures.py --results results --output results/figures
 ```
 
-### Scenario 2:
+Experimental blocks reproduced by `experiments/run_all.py`:
+- **E1 & E1b (`evaluation.py`, `threat_regime.py`)**: Single-instance and integer-cost component-upgrade AURC across reconstructed deployments and 20 `Enterprise-120` inventories, $2 \times 2$ `NP` topology factorial contrasts, schedule mechanism ablations, and assumed-breach internal foothold regimes ($\pi \in \{0\%, 25\%, 50\%, 75\%\}$).
+- **E2 (`replay_attribution.py`, `evaluation.py`)**: Prior-agnostic dual-graph pairing across four node priors and chronological replay shift-share / counterfactual freshness attribution (2021--2026).
+- **E3 (`evaluation.py`)**: Dual-graph architectural ablations and one-at-a-time + Dirichlet joint parameter sensitivity sweeps.
+- **E4 (`faithfulness.py`)**: Four-level / three-channel additive accounting closure and virtual witness-edge hardening in both the analytical model and the independent stochastic simulator.
+- **E5 (`scalability.py`)**: Fresh-process snapshot construction and incremental ranking timings from 10 to 2,000 assets, component-wise vs. whole-graph Brandes diagnostics, $2 \times 2$ certificate $\times$ memoization ablation, multi-step sequential runtime, and $4\times$ dense cross-pod mesh stress tests.
+- **E6 (`noise.py`)**: Defender dual-graph topology and mitigation perturbation robustness ($10\%\text{--}30\%$ missing edges, spurious edges, mitigation jitter, and combined noise).
 
-Given a multi-layered network architecture: The External Firewall segregates the Internet from the enterprise's Demilitarized Zone (DMZ), where the Web Server and DNS Server reside. These servers handle external requests while minimizing exposure to the internal network. The Internal Firewall further fortifies the network by safeguarding critical assets within the Internal Subnet, which hosts key components such as the Application Server, Database Server, FTP Server, and Administrative Server. These assets are crucial for the organization’s operations and require stringent protection. Additionally, the User Subnet comprises user workstations that employees use for accessing resources in both the DMZ and Internal Subnets.
+---
 
-<p align="center">
-<img src="https://github.com/Yuning-J/VulRG/blob/main/figs/NetworkSample.png" alt="System" width="370px">
-</p>
+## License
 
-VulRG generates vulnerability ranking for the system. Here is an example of vulnerabilities ranking for the Database Server: 
-
-<p align="center">
-<img src="https://github.com/Yuning-J/VulRG/blob/main/figs/SysVulRank.png" alt="System" width="770px">
-</p>
-
-## More Details
-
-You can find more details on this work in the following paper: [VulRG: Multi-Level Explainable Vulnerability Patch Ranking for Complex Systems Using Graphs](https://arxiv.org/abs/2502.11143) 
+Released under the [MIT License](LICENSE).

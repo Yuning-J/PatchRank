@@ -1,0 +1,296 @@
+"""Generate comprehensive v2 summary report directly from the frozen result files."""
+import json
+
+
+def _read(root, name):
+    return json.loads((root / (name + ".json")).read_text(encoding="utf-8"))
+
+
+def _read_optional(root, name):
+    path = root / (name + ".json")
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def _interval(row, scale=1):
+    low_key = "lower_95" if "lower_95" in row else "low"
+    high_key = "upper_95" if "upper_95" in row else "high"
+    if row["mean"] is None:
+        return "undefined"
+    return f"{scale * row['mean']:.4f} [{scale * row[low_key]:.4f}, {scale * row[high_key]:.4f}]"
+
+
+def write_report(root):
+    run = _read(root, "manifest")
+    walkthrough = _read(root, "walkthrough")
+    e1 = _read(root, "e1_summary")
+    e1_schedules = _read_optional(root, "e1_schedules")
+    e1_threat = _read_optional(root, "e1_threat_regime")
+    e2 = _read(root, "e2_priors")
+    e2_shift = _read_optional(root, "e2_attribution_shift_share")
+    e2_counter = _read_optional(root, "e2_attribution_counterfactuals")
+    e3 = _read(root, "e3_ablation")
+    sensitivity = _read(root, "e3_sensitivity")
+    factorial = _read(root, "np_factorial")
+    e4 = _read(root, "e4_faithfulness")
+    e5 = _read(root, "e5_scalability")
+    e5_diag = _read_optional(root, "e5_diagnostics")
+    e6_noise = _read_optional(root, "e6_noise")
+    historical = _read_optional(root, "e2_dated_replay")
+    lines = [
+        "# VulRG Empirical Reproduction Summary",
+        "",
+        f"The {run['profile']} profile used {run['trials_per_configuration']:,} Monte Carlo trials per "
+        f"configuration, {len(run['synthetic_seeds'])} Enterprise-120 inventories, and "
+        f"{run['bootstrap_draws']:,} paired bootstrap draws. Lower AURC represents lower residual risk.",
+        "",
+        "## Reproduction",
+        "",
+        "```sh",
+        "python -m unittest discover -s tests -v",
+        "python experiments/run_all.py --workers 6",
+        "```",
+        "",
+        "The default pipeline runs offline. JSON and CSV files provide unrounded values. "
+        "E5 wall-clock and peak RSS vary with hardware and load. The manifest records input SHA-256 digests, "
+        "package versions, and random seeds.",
+        "",
+        "## Walkthrough and NP controls",
+        "",
+        "| Scenario | Assets | Components | Instances | Baseline system index | High-value assets |",
+        "|---|---:|---:|---:|---:|---|",
+    ]
+    for scenario, ledger in walkthrough.items():
+        lines.append(f"| {scenario} | {len(ledger['assets'])} | {len(ledger['components'])} | "
+                     f"{len(ledger['instance_ranking'])} | {ledger['system']['system']:.6f} | "
+                     f"{', '.join(ledger['targets']) or 'none'} |")
+    effects = factorial["system_effects"]
+    lines += [
+        "",
+        "The NP factorial holds the NP-1 scale factor fixed across configurations. "
+        f"The VPN–DC cut changed the system index by {effects['vpn_dc_at_baseline']:+.6f}, "
+        f"the EXT–FW2 cut by {effects['ext_fw2_at_baseline']:+.6f}, "
+        f"and their interaction was {effects['interaction']:+.6f}. "
+        f"The joint change was {effects['total']:+.6f}.",
+        "",
+        "## E1 — Independent simulated outcomes and schedule variants",
+        "",
+        "The simulator samples susceptibility, reachability, interruption, and service failures on abstract "
+        "inventories using a prespecified logistic susceptibility model, communication controls, forwarding "
+        "flags, hop-dependent detection, and separately specified Bernoulli service failures. "
+        "These simulation outcomes evaluate mechanistic portfolio behavior without field dollar calibration.",
+        "",
+        "Critical assets have inventory business levels of five or six. Business interruption loss sums the "
+        "business levels of affected assets. AURC integrates normalized residual risk across seven budget "
+        "fractions via linear interpolation. Actionable budgets round down; static and sequential policies "
+        "extend nested rolling portfolios across progressive budgets, whereas independent-budget comparators "
+        "(VulRG-Ind, Oracle-Index, and Oracle-Opt) solve each budget ceiling independently from the empty set.",
+        "",
+        "| Scenario | Mode | VulRG-Seq loss AURC [95% CI] | VulRG-Seq loss reduction at 20% [95% CI], % |",
+        "|---|---|---:|---:|",
+    ]
+    seq = {(a["scenario"], a["mode"], a["statistic"]): a for a in e1
+           if a["policy"] == "VulRG-Seq" and a["endpoint"] == "business_loss"}
+    for scenario in (*walkthrough, "Enterprise-120"):
+        for mode in ("instance", "bundle"):
+            lines.append(f"| {scenario} | {mode} | {_interval(seq[scenario, mode, 'aurc'])} | "
+                         f"{_interval(seq[scenario, mode, 'reduction20'], 100)} |")
+    lines += [
+        "",
+        "| Enterprise-120 instance policy | Loss AURC [95% CI] | Compromise AURC [95% CI] |",
+        "|---|---:|---:|",
+    ]
+    enterprise = [r for r in e1 if r["scenario"] == "Enterprise-120"
+                  and r["mode"] == "instance" and r["statistic"] == "aurc"]
+    for loss in (r for r in enterprise if r["endpoint"] == "business_loss"):
+        critical = next(r for r in enterprise if r["policy"] == loss["policy"]
+                        and r["endpoint"] == "critical_compromise")
+        lines.append(f"| {loss['policy']} | {_interval(loss)} | {_interval(critical)} |")
+    if e1_schedules:
+        lines += [
+            "",
+            "### Bundle schedule and mechanism comparison (Compromise AURC)",
+            "",
+            "| Scenario | Policy | Compromise AURC | Business loss AURC |",
+            "|---|---|---:|---:|",
+        ]
+        sched_rows = [r for r in e1_schedules if r["mode"] == "bundle" and r["statistic"] == "aurc"
+                      and r["scenario"] in ("ES", "NP-1", "NP-2", "Enterprise-120")]
+        by_key = {(r["scenario"], r["policy"], r["endpoint"]): r["mean"] for r in sched_rows}
+        seen = []
+        for r in sched_rows:
+            k = (r["scenario"], r["policy"])
+            if k not in seen:
+                seen.append(k)
+                lines.append(f"| {k[0]} | {k[1]} | {by_key[k[0], k[1], 'critical_compromise']:.4f} | "
+                             f"{by_key[k[0], k[1], 'business_loss']:.4f} |")
+    synergy = [r for r in _read(root, "e1_synergy") if r["kind"] == "edge_bundle"]
+    best = max(synergy, key=lambda r: r["excess"], default=None)
+    if best:
+        lines += ["", f"The largest edge-bundle excess was {best['excess']:+.6f} risk units in "
+                  f"{best['system']} ({best['mode']} mode). The joint reduction was {best['joint']:.6f} "
+                  f"versus {best['sum_of_singles']:.6f} for the sum of the single-action reductions."]
+    if e1_threat:
+        lines += [
+            "",
+            "## E1b — Assumed-breach threat regimes",
+            "",
+            "| Scenario | Foothold pi | Policy | Mix lambda | Compromise AURC [95% CI] | Loss AURC [95% CI] |",
+            "|---|---:|---|---:|---:|---:|",
+        ]
+        t_idx = {(r["scenario"], r["pi"], r["policy"], r["network_mix"], r["endpoint"]): r for r in e1_threat}
+        for scen in ("ES", "Enterprise-120"):
+            for pi in (0.0, 0.75):
+                for pol, mix in (("EPSS", None), ("EPSS-ILLATION", None),
+                                 ("VulRG-Seq (EPSS)", 0.25), ("VulRG-Seq (EPSS)", 0.75), ("VulRG-Seq (EPSS)", 1.0),
+                                 ("VulRG-Seq", 0.75), ("VulRG-Seq", 1.0)):
+                    if (scen, pi, pol, mix, "critical_compromise") in t_idx:
+                        comp = t_idx[scen, pi, pol, mix, "critical_compromise"]
+                        loss = t_idx[scen, pi, pol, mix, "business_loss"]
+                        mix_str = "–" if mix is None else f"{mix:.2f}"
+                        lines.append(f"| {scen} | {pi:.2f} | {pol} | {mix_str} | "
+                                     f"{_interval(comp)} | {_interval(loss)} |")
+    lines += [
+        "",
+        "## E2 — Node priors and day-sealed chronological replay",
+        "",
+        "AURC gain is prior-only AURC minus dual-graph AURC on identical evaluation trials and budgets.",
+        "",
+        "| Prior | Enterprise-120 loss AURC gain [95% CI], pp | Enterprise-120 compromise AURC gain [95% CI], pp |",
+        "|---|---:|---:|",
+    ]
+    loss_gains = [r for r in e2 if r["scenario"] == "Enterprise-120" and r["endpoint"] == "business_loss"
+                  and r["variant"] == "gain"]
+    comp_gains = {r["prior"]: r for r in e2 if r["scenario"] == "Enterprise-120"
+                  and r["endpoint"] == "critical_compromise" and r["variant"] == "gain"}
+    for row in loss_gains:
+        lines.append(f"| {row['prior']} | {_interval(row, 100)} | {_interval(comp_gains[row['prior']], 100)} |")
+    positive = sum(r["lower_95"] is not None and r["lower_95"] > 0 for r in loss_gains)
+    lines += ["", f"{positive}/{len(loss_gains)} Enterprise-120 priors had descriptive unadjusted paired 95% "
+              "intervals entirely above zero on both business loss and critical compromise."]
+    if historical:
+        lines += [
+            "",
+            "The corrected /3.9 chronological replay uses the pinned day-sealed schema-7 archive and a shared "
+            "CISA KEV prefix. Coverage counts addressable listings pre-empted before KEV within complete 60-day "
+            "follow-up; contrast intervals use paired publication-week resampling.",
+            "",
+            "| Capacity | Dated-EL coverage | Two-tier coverage | Dated-EL minus Two-tier [95% CI], pp |",
+            "|---|---:|---:|---:|",
+        ]
+        for capacity in (.15, .20):
+            pool = {r["policy"]: r for r in historical["outcomes"]
+                    if r["capacity"] == capacity and r["cohort"] == "pooled"}
+            contrast = next(r for r in historical["contrasts"] if r["capacity"] == capacity
+                            and r["cohort"] == "pooled" and r["second"] == "Two-tier")
+            lines.append(f"| {capacity:.2f} | {pool['Dated-EL']['coverage']:.2%} | "
+                         f"{pool['Two-tier']['coverage']:.2%} | "
+                         f"{100 * contrast['difference']:+.2f} [{100 * contrast['lower_95']:+.2f}, "
+                         f"{100 * contrast['upper_95']:+.2f}] |")
+        publication = [r for r in historical["availability"] if r["scope"] == "publication"]
+        total = sum(r["total"] for r in publication)
+        complete = sum(r["components_3"] for r in publication)
+        lines += ["", f"All three signals were available on publication day for {complete:,}/{total:,} "
+                  f"entries ({complete / total:.2%})."]
+    if e2_shift and e2_counter:
+        sh = e2_shift[0]
+        pooled_cf = {r["policy"]: r for r in e2_counter if r["cohort"] == "pooled"}
+        lines += [
+            "",
+            f"Shift-share attribution (2023 -> 2026 at 15% capacity): total delta {sh['delta_pp']:+.2f} pp = "
+            f"{sh['prevalence_shift_pp']:+.2f} pp (pre-KEV X=1 prevalence shift) + "
+            f"{sh['within_stratum_pp']:+.2f} pp (within-stratum shift). "
+            f"Pooled capture: baseline {100 * pooled_cf['Dated-EL (baseline)']['capture']:.2f}%, "
+            f"fixed-denom-1.0 {100 * pooled_cf['Dated-EL (fixed-denom-1.0)']['capture']:.2f}%, "
+            f"+Freshness-Tier {100 * pooled_cf['Dated-EL + Freshness-Tier']['capture']:.2f}%.",
+        ]
+    lines += [
+        "",
+        "## E3 — Ablation and sensitivity",
+        "",
+        "| Enterprise-120 ablation | Loss AURC [95% CI] | Difference from full [95% CI], pp |",
+        "|---|---:|---:|",
+    ]
+    abal = [r for r in e3 if r["scenario"] == "Enterprise-120" and r["endpoint"] == "business_loss"]
+    for row in (r for r in abal if r["statistic"] == "aurc"):
+        delta = next(r for r in abal if r["ablation"] == row["ablation"] and r["statistic"] == "delta_vs_full")
+        lines.append(f"| {row['ablation']} | {_interval(row)} | {_interval(delta, 100)} |")
+    perturbations = [r for r in sensitivity if r["scenario"] == "Enterprise-120"
+                     and r["parameter"] == "joint_random"]
+    all_ent_sens = [r for r in sensitivity if r["scenario"] == "Enterprise-120"]
+    if perturbations:
+        lines += [
+            "",
+            f"Across {len(perturbations)} joint Dirichlet draws on Enterprise-120, mean Kendall’s tau spanned "
+            f"[{min(r['kendall_mean'] for r in perturbations):.4f}, {max(r['kendall_mean'] for r in perturbations):.4f}] "
+            f"and mean top-10 overlap spanned [{min(r['overlap_mean'] for r in perturbations):.4f}, "
+            f"{max(r['overlap_mean'] for r in perturbations):.4f}] "
+            f"(across all OAT + joint sweeps: tau [{min(r['kendall_mean'] for r in all_ent_sens):.4f}, "
+            f"{max(r['kendall_mean'] for r in all_ent_sens):.4f}], overlap "
+            f"[{min(r['overlap_mean'] for r in all_ent_sens):.4f}, {max(r['overlap_mean'] for r in all_ent_sens):.4f}]).",
+        ]
+    closures = e4["closures"]
+    error_keys = [k for k in closures[0] if k.endswith("_error")]
+    max_all_closure = max(row[k] for row in closures for k in error_keys)
+    lines += [
+        "",
+        "## E4 — Accounting closure and internal/external witness interventions",
+        "",
+        f"{sum(row['passed'] for row in closures)}/{len(closures)} explanation cards passed all "
+        f"<1e-12 closure checks (maximum system residual {max(row['closure_error'] for row in closures):.3g}; "
+        f"maximum across all four ledger layers and three channels {max_all_closure:.3g}).",
+        "",
+        "| Witness / Evaluation | Cases | Spearman | Wins | Ties |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for label, block in (("internal full", e4["summary"]), ("internal restricted", e4.get("restricted_summary", ()))):
+        for row in block:
+            rank = f"{row['spearman']:.4f}" if row["spearman"] is not None else "undefined"
+            lines.append(f"| {row['kind']} ({label}) | {row['cases']} | {rank} | "
+                         f"{row['win_rate']:.2%} | {row['tie_rate']:.2%} |")
+    for label, key in (("external full", "external_summary"), ("external restricted", "external_restricted_summary")):
+        for row in e4.get(key, ()):
+            corr = row.get("model_to_sim_spearman")
+            rank = f"{corr:.4f}" if corr is not None else "undefined"
+            lines.append(f"| {row['kind']} ({label}, {row['endpoint']}) | {row['cases']} | {rank} | "
+                         f"{row['win_rate']:.2%} | {row['tie_rate']:.2%} |")
+    lines += [
+        "",
+        "## E5 — Measured scalability and acceleration diagnostics",
+        "",
+        "| Assets | Actions | Build (s) | Score (s) | Full ranking (s) | Local ranking (s) | Speedup | Full/local peak RSS (MiB) | Max score error |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in e5:
+        lines.append(f"| {row['assets']:,} | {row['actions']:,} | {row['build_seconds']:.4f} | "
+                     f"{row['scoring_seconds']:.4f} | {row['full_seconds']:.4f} | {row['incremental_seconds']:.4f} | "
+                     f"{row['speedup']:.1f}× | {row['full_peak_rss_bytes'] / 2**20:.1f} / "
+                     f"{row['incremental_peak_rss_bytes'] / 2**20:.1f} | {row['max_error']:.3g} |")
+    if e5_diag:
+        brandes_rows = [r for r in e5_diag if r.get("experiment") == "brandes"]
+        if brandes_rows:
+            lines += [
+                "",
+                "| Assets | Component Brandes (s) | Whole-graph Brandes (s) | Estimated whole build (s) | Speedup | Max centrality diff |",
+                "|---:|---:|---:|---:|---:|---:|",
+            ]
+            for r in brandes_rows:
+                lines.append(f"| {r['assets']:,} | {r['component_brandes_seconds']:.4f} | "
+                             f"{r['whole_brandes_seconds']:.4f} | {r['whole_build_estimate_seconds']:.4f} | "
+                             f"{r['speedup']:.1f}× | {r['max_error']:.3g} |")
+    if e6_noise:
+        lines += [
+            "",
+            "## E6 — Observed dual-graph noise robustness on Enterprise-120",
+            "",
+            "| Noise kind | Rate | Policy | Compromise AURC [95% CI] | Business loss AURC [95% CI] |",
+            "|---|---:|---|---:|---:|",
+        ]
+        n_idx = {(r["noise_kind"], r["noise_rate"], r["policy"], r["endpoint"]): r for r in e6_noise}
+        for kind in ("mitigation_jitter", "spurious_edges", "combined", "missing_edges"):
+            for rate in (0.0, 0.2, 0.3):
+                for pol in ("VulRG-Seq (EPSS)", "EPSS", "Two-tier (KEV-first)"):
+                    if (kind, rate, pol, "business_loss") in n_idx:
+                        comp = n_idx[kind, rate, pol, "critical_compromise"]
+                        loss = n_idx[kind, rate, pol, "business_loss"]
+                        lines.append(f"| {kind} | {rate:.2f} | {pol} | {_interval(comp)} | {_interval(loss)} |")
+    (root / "SUMMARY_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -1,0 +1,2184 @@
+{
+  "id": "es_enterprise",
+  "snapshot_date": "2024-08-08",
+  "provenance": "Legacy Section 5 and Table completeRank; dated signals: day-sealed schema-7 b4411a2767ffaab18e75a27d0407a7d1d7bc80a9a5051b9c3a6b2690a4bb202b",
+  "hosts": [
+    "h-web",
+    "h-dns",
+    "h-app",
+    "h-db",
+    "h-ftp",
+    "h-admin",
+    "h-user",
+    "h-fw_ext",
+    "h-fw_int"
+  ],
+  "assets": [
+    {
+      "id": "web",
+      "name": "Web Server",
+      "host": "h-web",
+      "biz_level": 2,
+      "zone": "DMZ"
+    },
+    {
+      "id": "dns",
+      "name": "DNS Server",
+      "host": "h-dns",
+      "biz_level": 2,
+      "zone": "DMZ"
+    },
+    {
+      "id": "app",
+      "name": "Application Server",
+      "host": "h-app",
+      "biz_level": 5,
+      "zone": "Internal"
+    },
+    {
+      "id": "db",
+      "name": "Database Server",
+      "host": "h-db",
+      "biz_level": 5,
+      "zone": "Core"
+    },
+    {
+      "id": "ftp",
+      "name": "FTP Server",
+      "host": "h-ftp",
+      "biz_level": 3,
+      "zone": "Internal"
+    },
+    {
+      "id": "admin",
+      "name": "Administrative Server",
+      "host": "h-admin",
+      "biz_level": 4,
+      "zone": "Internal"
+    },
+    {
+      "id": "user",
+      "name": "User Workstation",
+      "host": "h-user",
+      "biz_level": 3,
+      "zone": "User"
+    },
+    {
+      "id": "fw_ext",
+      "name": "External Firewall",
+      "host": "h-fw_ext",
+      "biz_level": 2,
+      "zone": "Perimeter"
+    },
+    {
+      "id": "fw_int",
+      "name": "Internal Firewall",
+      "host": "h-fw_int",
+      "biz_level": 2,
+      "zone": "Internal boundary"
+    }
+  ],
+  "components": [
+    {
+      "id": "web.os",
+      "asset": "web",
+      "product": "Ubuntu",
+      "version": "20.04",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "web.http",
+      "asset": "web",
+      "product": "Apache HTTP",
+      "version": "2.4.49",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "web.tomcat",
+      "asset": "web",
+      "product": "Apache Tomcat",
+      "version": "9.0.2",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "dns.os",
+      "asset": "dns",
+      "product": "Debian packaged software",
+      "version": "11.0",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "dns.bind",
+      "asset": "dns",
+      "product": "ISC BIND",
+      "version": "9.16.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "dns.pdns",
+      "asset": "dns",
+      "product": "PowerDNS Recursor",
+      "version": "4.5.3",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "app.os",
+      "asset": "app",
+      "product": "Debian with OpenSSH and Roundcube packages",
+      "version": "12.0",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "app.weblogic",
+      "asset": "app",
+      "product": "Oracle WebLogic with Spring application stack",
+      "version": "12.2.1.4.0",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "app.jre",
+      "asset": "app",
+      "product": "Java SE Runtime Environment",
+      "version": "8u281",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "app.http",
+      "asset": "app",
+      "product": "Apache HTTP",
+      "version": "2.4.49",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "db.os",
+      "asset": "db",
+      "product": "Windows Server",
+      "version": "2019",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "db.sql",
+      "asset": "db",
+      "product": "Microsoft SQL Server",
+      "version": "2019",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "db.backup",
+      "asset": "db",
+      "product": "Veeam Backup & Replication",
+      "version": "11a",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "ftp.os",
+      "asset": "ftp",
+      "product": "Ubuntu Server",
+      "version": "22.04",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "ftp.ftp",
+      "asset": "ftp",
+      "product": "Node.js ftp-srv",
+      "version": "4.3.3",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "admin.os",
+      "asset": "admin",
+      "product": "Windows Server",
+      "version": "2019",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "admin.monitor",
+      "asset": "admin",
+      "product": "Nagios XI",
+      "version": "5.8.5",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "admin.logs",
+      "asset": "admin",
+      "product": "Splunk Enterprise",
+      "version": "8.1.0",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "user.os",
+      "asset": "user",
+      "product": "Windows",
+      "version": "10 19044.3448",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "user.office",
+      "asset": "user",
+      "product": "Microsoft Office",
+      "version": "2019",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "user.browser",
+      "asset": "user",
+      "product": "Google Chrome",
+      "version": "122.0.6261.57",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "fw_ext.asa",
+      "asset": "fw_ext",
+      "product": "Cisco ASA 5505",
+      "version": "9.6(4)",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "fw_int.pfsense",
+      "asset": "fw_int",
+      "product": "Netgate pfSense",
+      "version": "2.7.0",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "fw_int.gateway",
+      "asset": "fw_int",
+      "product": "Internal Network Gateway / forwarding",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "web.os:CVE-2022-0492",
+      "asset": "web",
+      "component": "web.os",
+      "cve": "CVE-2022-0492",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-10-19",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-10-19",
+      "epss": 0.09515,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": []
+    },
+    {
+      "id": "web.os:CVE-2020-25719",
+      "asset": "web",
+      "component": "web.os",
+      "cve": "CVE-2020-25719",
+      "av": "N",
+      "cvss": 7.2,
+      "exploitability": 1.234707705,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-02-28",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-02-28",
+      "epss": 0.00123,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "redhat:enterprise_linux",
+        "redhat:enterprise_linux_desktop",
+        "redhat:enterprise_linux_eus",
+        "redhat:enterprise_linux_for_ibm_z_systems",
+        "redhat:enterprise_linux_for_ibm_z_systems_eus",
+        "redhat:enterprise_linux_for_power_big_endian",
+        "redhat:enterprise_linux_for_power_little_endian",
+        "redhat:enterprise_linux_for_power_little_endian_eus",
+        "redhat:enterprise_linux_for_scientific_computing",
+        "redhat:enterprise_linux_server_aus",
+        "redhat:enterprise_linux_server_tus",
+        "redhat:enterprise_linux_server_update_services_for_sap_solutions",
+        "redhat:enterprise_linux_workstation",
+        "samba:samba"
+      ]
+    },
+    {
+      "id": "web.os:CVE-2021-3156",
+      "asset": "web",
+      "component": "web.os",
+      "cve": "CVE-2021-3156",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.96133,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "beyondtrust:privilege_management_for_mac",
+        "beyondtrust:privilege_management_for_unix\\/linux",
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "mcafee:web_gateway",
+        "netapp:active_iq_unified_manager",
+        "netapp:cloud_backup",
+        "netapp:hci_management_node",
+        "netapp:oncommand_unified_manager_core_package",
+        "netapp:ontap_select_deploy_administration_utility",
+        "netapp:ontap_tools",
+        "netapp:solidfire",
+        "oracle:communications_performance_intelligence_center",
+        "oracle:micros_compact_workstation_3_firmware",
+        "oracle:micros_es400_firmware",
+        "oracle:micros_kitchen_display_system_firmware",
+        "oracle:micros_workstation_5a_firmware",
+        "oracle:micros_workstation_6_firmware",
+        "oracle:tekelec_platform_distribution",
+        "sudo_project:sudo",
+        "synology:diskstation_manager",
+        "synology:diskstation_manager_unified_controller",
+        "synology:skynas_firmware",
+        "synology:vs960hd_firmware"
+      ]
+    },
+    {
+      "id": "web.http:CVE-2021-41773",
+      "asset": "web",
+      "component": "web.http",
+      "cve": "CVE-2021-41773",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-10-12",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2021-10-12",
+      "epss": 0.97447,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "apache:http_server",
+        "fedoraproject:fedora",
+        "netapp:cloud_backup",
+        "oracle:instantis_enterprisetrack"
+      ]
+    },
+    {
+      "id": "web.tomcat:CVE-2020-1938",
+      "asset": "web",
+      "component": "web.tomcat",
+      "cve": "CVE-2020-1938",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.97284,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "apache:geode",
+        "apache:tomcat",
+        "blackberry:good_control",
+        "blackberry:workspaces_server",
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "netapp:data_availability_services",
+        "netapp:oncommand_system_manager",
+        "opensuse:leap",
+        "oracle:agile_engineering_data_management",
+        "oracle:agile_plm",
+        "oracle:communications_element_manager",
+        "oracle:communications_instant_messaging_server",
+        "oracle:health_sciences_empirica_inspections",
+        "oracle:health_sciences_empirica_signal",
+        "oracle:hospitality_guest_access",
+        "oracle:instantis_enterprisetrack",
+        "oracle:mysql_enterprise_monitor",
+        "oracle:siebel_ui_framework",
+        "oracle:transportation_management",
+        "oracle:workload_manager"
+      ]
+    },
+    {
+      "id": "web.tomcat:CVE-2024-21733",
+      "asset": "web",
+      "component": "web.tomcat",
+      "cve": "CVE-2024-21733",
+      "av": "N",
+      "cvss": 5.3,
+      "exploitability": 3.887042775,
+      "impact": 1.4124,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-01-26",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+      "cvss_vector_date": "2024-01-26",
+      "epss": 0.00692,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "apache:tomcat"
+      ]
+    },
+    {
+      "id": "web.tomcat:CVE-2023-46589",
+      "asset": "web",
+      "component": "web.tomcat",
+      "cve": "CVE-2023-46589",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-07-12",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2024-07-12",
+      "epss": 0.00484,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "apache:tomcat"
+      ]
+    },
+    {
+      "id": "web.tomcat:CVE-2023-41080",
+      "asset": "web",
+      "component": "web.tomcat",
+      "cve": "CVE-2023-41080",
+      "av": "N",
+      "cvss": 6.1,
+      "exploitability": 2.83525473,
+      "impact": 2.7267508438373356,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-08-31",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+      "cvss_vector_date": "2023-08-31",
+      "epss": 0.00244,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "apache:tomcat",
+        "debian:debian_linux"
+      ]
+    },
+    {
+      "id": "web.tomcat:CVE-2019-0221",
+      "asset": "web",
+      "component": "web.tomcat",
+      "cve": "CVE-2019-0221",
+      "av": "N",
+      "cvss": 6.1,
+      "exploitability": 2.83525473,
+      "impact": 2.7267508438373356,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.01096,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "apache:tomcat"
+      ]
+    },
+    {
+      "id": "dns.os:CVE-2023-51385",
+      "asset": "dns",
+      "component": "dns.os",
+      "cve": "CVE-2023-51385",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 3.887042775,
+      "impact": 2.514072,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-01-03",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+      "cvss_vector_date": "2024-01-03",
+      "epss": 0.00267,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "debian:debian_linux",
+        "openbsd:openssh"
+      ]
+    },
+    {
+      "id": "dns.os:CVE-2023-44487",
+      "asset": "dns",
+      "component": "dns.os",
+      "cve": "CVE-2023-44487",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-08-01",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2024-08-01",
+      "epss": 0.73725,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": []
+    },
+    {
+      "id": "dns.os:CVE-2023-43641",
+      "asset": "dns",
+      "component": "dns.os",
+      "cve": "CVE-2023-43641",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-10-27",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-10-27",
+      "epss": 0.00136,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "lipnitsk:libcue"
+      ]
+    },
+    {
+      "id": "dns.bind:CVE-2020-8625",
+      "asset": "dns",
+      "component": "dns.bind",
+      "cve": "CVE-2020-8625",
+      "av": "N",
+      "cvss": 8.1,
+      "exploitability": 2.2211673,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.18732,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "isc:bind",
+        "netapp:500f_firmware",
+        "netapp:a250_firmware",
+        "netapp:cloud_backup",
+        "siemens:sinec_infrastructure_network_services"
+      ]
+    },
+    {
+      "id": "dns.bind:CVE-2020-8616",
+      "asset": "dns",
+      "component": "dns.bind",
+      "cve": "CVE-2020-8616",
+      "av": "N",
+      "cvss": 8.6,
+      "exploitability": 3.887042775,
+      "impact": 3.9928053775140033,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:N/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.02336,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "debian:debian_linux",
+        "isc:bind"
+      ]
+    },
+    {
+      "id": "dns.bind:CVE-2021-25215",
+      "asset": "dns",
+      "component": "dns.bind",
+      "cve": "CVE-2021-25215",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-05-08",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2021-05-08",
+      "epss": 0.0674,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "isc:bind",
+        "netapp:500f_firmware",
+        "netapp:a250_firmware",
+        "netapp:active_iq_unified_manager",
+        "netapp:cloud_backup",
+        "netapp:h300e_firmware",
+        "netapp:h300s_firmware",
+        "netapp:h410s_firmware",
+        "netapp:h500e_firmware",
+        "netapp:h500s_firmware",
+        "netapp:h700e_firmware",
+        "netapp:h700s_firmware",
+        "oracle:tekelec_platform_distribution",
+        "siemens:sinec_infrastructure_network_services"
+      ]
+    },
+    {
+      "id": "app.os:CVE-2024-6387",
+      "asset": "app",
+      "component": "app.os",
+      "cve": "CVE-2024-6387",
+      "av": "N",
+      "cvss": 8.1,
+      "exploitability": 2.2211673,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-07-05",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-07-05",
+      "epss": 0.71475,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "amazon:linux_2023",
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "freebsd:freebsd",
+        "netapp:e-series_santricity_os_controller",
+        "netapp:ontap_select_deploy_administration_utility",
+        "netapp:ontap_tools",
+        "netbsd:netbsd",
+        "openbsd:openssh",
+        "redhat:enterprise_linux",
+        "redhat:enterprise_linux_eus",
+        "redhat:enterprise_linux_for_arm_64",
+        "redhat:enterprise_linux_for_arm_64_eus",
+        "redhat:enterprise_linux_for_ibm_z_systems",
+        "redhat:enterprise_linux_for_ibm_z_systems_eus",
+        "redhat:enterprise_linux_for_power_little_endian",
+        "redhat:enterprise_linux_for_power_little_endian_eus",
+        "redhat:enterprise_linux_server_aus",
+        "redhat:openshift_container_platform",
+        "suse:linux_enterprise_micro"
+      ]
+    },
+    {
+      "id": "app.os:CVE-2023-47272",
+      "asset": "app",
+      "component": "app.os",
+      "cve": "CVE-2023-47272",
+      "av": "N",
+      "cvss": 6.1,
+      "exploitability": 2.83525473,
+      "impact": 2.7267508438373356,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-11-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+      "cvss_vector_date": "2023-11-14",
+      "epss": 0.00098,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "roundcube:webmail"
+      ]
+    },
+    {
+      "id": "app.weblogic:CVE-2023-21839",
+      "asset": "app",
+      "component": "app.weblogic",
+      "cve": "CVE-2023-21839",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-01-18",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2023-01-18",
+      "epss": 0.95721,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "oracle:weblogic_server"
+      ]
+    },
+    {
+      "id": "app.weblogic:CVE-2022-22965",
+      "asset": "app",
+      "component": "app.weblogic",
+      "cve": "CVE-2022-22965",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-04-08",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-04-08",
+      "epss": 0.97485,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "cisco:cx_cloud_agent",
+        "oracle:commerce_platform",
+        "oracle:communications_cloud_native_core_automated_test_suite",
+        "oracle:communications_cloud_native_core_binding_support_function",
+        "oracle:communications_cloud_native_core_console",
+        "oracle:communications_cloud_native_core_network_exposure_function",
+        "oracle:communications_cloud_native_core_network_function_cloud_native_environment",
+        "oracle:communications_cloud_native_core_network_repository_function",
+        "oracle:communications_cloud_native_core_network_slice_selection_function",
+        "oracle:communications_cloud_native_core_policy",
+        "oracle:communications_cloud_native_core_security_edge_protection_proxy",
+        "oracle:communications_cloud_native_core_unified_data_repository",
+        "oracle:communications_policy_management",
+        "oracle:communications_unified_inventory_management",
+        "oracle:financial_services_analytical_applications_infrastructure",
+        "oracle:financial_services_behavior_detection_platform",
+        "oracle:financial_services_enterprise_case_management",
+        "oracle:mysql_enterprise_monitor",
+        "oracle:product_lifecycle_analytics",
+        "oracle:retail_bulk_data_integration",
+        "oracle:retail_customer_management_and_segmentation_foundation",
+        "oracle:retail_financial_integration",
+        "oracle:retail_integration_bus",
+        "oracle:retail_merchandising_system",
+        "oracle:retail_xstore_point_of_service",
+        "oracle:sd-wan_edge",
+        "oracle:weblogic_server",
+        "siemens:operation_scheduler",
+        "siemens:simatic_speech_assistant_for_machines",
+        "siemens:sinec_network_management_system",
+        "siemens:sipass_integrated",
+        "siemens:siveillance_identity",
+        "veritas:access_appliance",
+        "veritas:flex_appliance",
+        "veritas:netbackup_appliance",
+        "veritas:netbackup_flex_scale_appliance",
+        "veritas:netbackup_virtual_appliance",
+        "vmware:spring_framework"
+      ]
+    },
+    {
+      "id": "app.weblogic:CVE-2024-20986",
+      "asset": "app",
+      "component": "app.weblogic",
+      "cve": "CVE-2024-20986",
+      "av": "N",
+      "cvss": 6.1,
+      "exploitability": 2.83525473,
+      "impact": 2.7267508438373356,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-02-17",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+      "cvss_vector_date": "2024-02-17",
+      "epss": 0.00046,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": []
+    },
+    {
+      "id": "app.jre:CVE-2021-2163",
+      "asset": "app",
+      "component": "app.jre",
+      "cve": "CVE-2021-2163",
+      "av": "N",
+      "cvss": 5.3,
+      "exploitability": 1.62014556,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-05-04",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2021-05-04",
+      "epss": 0.00224,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "netapp:active_iq_unified_manager",
+        "netapp:hci_compute_node",
+        "netapp:hci_management_node",
+        "netapp:hci_storage_node",
+        "netapp:solidfire",
+        "oracle:graalvm",
+        "oracle:jdk",
+        "oracle:jre",
+        "oracle:openjdk"
+      ]
+    },
+    {
+      "id": "app.jre:CVE-2021-2161",
+      "asset": "app",
+      "component": "app.jre",
+      "cve": "CVE-2021-2161",
+      "av": "N",
+      "cvss": 5.9,
+      "exploitability": 2.2211673,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-05-04",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2021-05-04",
+      "epss": 0.00353,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "mcafee:epolicy_orchestrator",
+        "netapp:active_iq_unified_manager",
+        "netapp:hci_compute_node",
+        "netapp:hci_management_node",
+        "netapp:hci_storage_node",
+        "netapp:solidfire",
+        "oracle:graalvm",
+        "oracle:jdk",
+        "oracle:jre",
+        "oracle:openjdk"
+      ]
+    },
+    {
+      "id": "app.http:CVE-2021-41773",
+      "asset": "app",
+      "component": "app.http",
+      "cve": "CVE-2021-41773",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-10-12",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2021-10-12",
+      "epss": 0.97447,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "apache:http_server",
+        "fedoraproject:fedora",
+        "netapp:cloud_backup",
+        "oracle:instantis_enterprisetrack"
+      ]
+    },
+    {
+      "id": "db.os:CVE-2021-26414",
+      "asset": "db",
+      "component": "db.os",
+      "cve": "CVE-2021-26414",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 2.83525473,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-08-01",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2023-08-01",
+      "epss": 0.0005,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:windows_10",
+        "microsoft:windows_7",
+        "microsoft:windows_8.1",
+        "microsoft:windows_rt_8.1",
+        "microsoft:windows_server",
+        "microsoft:windows_server_2008",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022"
+      ]
+    },
+    {
+      "id": "db.os:CVE-2024-21338",
+      "asset": "db",
+      "component": "db.os",
+      "cve": "CVE-2024-21338",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-02-13",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-02-13",
+      "epss": 0.01426,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_11_23h2",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022",
+        "microsoft:windows_server_2022_23h2"
+      ]
+    },
+    {
+      "id": "db.os:CVE-2023-36884",
+      "asset": "db",
+      "component": "db.os",
+      "cve": "CVE-2023-36884",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 1.62014556,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-06-27",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-06-27",
+      "epss": 0.09991,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1507",
+        "microsoft:windows_10_1607",
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_server_2008",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022"
+      ]
+    },
+    {
+      "id": "db.os:CVE-2023-36028",
+      "asset": "db",
+      "component": "db.os",
+      "cve": "CVE-2023-36028",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-11-20",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-11-20",
+      "epss": 0.57012,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:windows_10_1507",
+        "microsoft:windows_10_1607",
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_11_23h2",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022"
+      ]
+    },
+    {
+      "id": "db.sql:CVE-2023-38169",
+      "asset": "db",
+      "component": "db.sql",
+      "cve": "CVE-2023-38169",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-08-08",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-08-08",
+      "epss": 0.02826,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:odbc_driver_for_sql_server",
+        "microsoft:ole_db_driver_for_sql_server",
+        "microsoft:sql_server"
+      ]
+    },
+    {
+      "id": "db.sql:CVE-2023-36728",
+      "asset": "db",
+      "component": "db.sql",
+      "cve": "CVE-2023-36728",
+      "av": "L",
+      "cvss": 5.5,
+      "exploitability": 1.83457659,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-10-10",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-10-10",
+      "epss": 0.00049,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:odbc_driver_for_sql_server",
+        "microsoft:ole_db_driver_for_sql_server",
+        "microsoft:sql_server"
+      ]
+    },
+    {
+      "id": "db.backup:CVE-2021-35971",
+      "asset": "db",
+      "component": "db.backup",
+      "cve": "CVE-2021-35971",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-07-06",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-07-06",
+      "epss": 0.00683,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "veeam:veeam_backup_\\&_replication"
+      ]
+    },
+    {
+      "id": "ftp.os:CVE-2022-34918",
+      "asset": "ftp",
+      "component": "ftp.os",
+      "cve": "CVE-2022-34918",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-07-13",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-07-13",
+      "epss": 0.00635,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "linux:linux_kernel",
+        "netapp:h300s_firmware",
+        "netapp:h410c_firmware",
+        "netapp:h410s_firmware",
+        "netapp:h500s_firmware",
+        "netapp:h700s_firmware"
+      ]
+    },
+    {
+      "id": "ftp.os:CVE-2023-1523",
+      "asset": "ftp",
+      "component": "ftp.os",
+      "cve": "CVE-2023-1523",
+      "av": "N",
+      "cvss": 10.0,
+      "exploitability": 3.887042775,
+      "impact": 6.0477304915445185,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-09-08",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-09-08",
+      "epss": 0.0007,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "canonical:snapd",
+        "canonical:ubuntu_linux"
+      ]
+    },
+    {
+      "id": "ftp.os:CVE-2022-29581",
+      "asset": "ftp",
+      "component": "ftp.os",
+      "cve": "CVE-2022-29581",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-05-26",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-05-26",
+      "epss": 0.00042,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "linux:linux_kernel",
+        "netapp:h300e_firmware",
+        "netapp:h300s_firmware",
+        "netapp:h410c_firmware",
+        "netapp:h410s_firmware",
+        "netapp:h500e_firmware",
+        "netapp:h500s_firmware",
+        "netapp:h700e_firmware",
+        "netapp:h700s_firmware"
+      ]
+    },
+    {
+      "id": "ftp.ftp:CVE-2020-26299",
+      "asset": "ftp",
+      "component": "ftp.ftp",
+      "cve": "CVE-2020-26299",
+      "av": "N",
+      "cvss": 9.6,
+      "exploitability": 3.10963422,
+      "impact": 5.757630967795081,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.00337,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "ftp-srv_project:ftp-srv"
+      ]
+    },
+    {
+      "id": "ftp.ftp:CVE-2020-15152",
+      "asset": "ftp",
+      "component": "ftp.ftp",
+      "cve": "CVE-2020-15152",
+      "av": "N",
+      "cvss": 9.1,
+      "exploitability": 3.887042775,
+      "impact": 5.177088,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.0032,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "ftp-srv_project:ftp-srv"
+      ]
+    },
+    {
+      "id": "admin.os:CVE-2021-26414",
+      "asset": "admin",
+      "component": "admin.os",
+      "cve": "CVE-2021-26414",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 2.83525473,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-08-01",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2023-08-01",
+      "epss": 0.0005,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:windows_10",
+        "microsoft:windows_7",
+        "microsoft:windows_8.1",
+        "microsoft:windows_rt_8.1",
+        "microsoft:windows_server",
+        "microsoft:windows_server_2008",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022"
+      ]
+    },
+    {
+      "id": "admin.os:CVE-2024-21338",
+      "asset": "admin",
+      "component": "admin.os",
+      "cve": "CVE-2024-21338",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-02-13",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-02-13",
+      "epss": 0.01426,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_11_23h2",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022",
+        "microsoft:windows_server_2022_23h2"
+      ]
+    },
+    {
+      "id": "admin.os:CVE-2023-36884",
+      "asset": "admin",
+      "component": "admin.os",
+      "cve": "CVE-2023-36884",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 1.62014556,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-06-27",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-06-27",
+      "epss": 0.09991,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1507",
+        "microsoft:windows_10_1607",
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_server_2008",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022"
+      ]
+    },
+    {
+      "id": "admin.os:CVE-2023-36028",
+      "asset": "admin",
+      "component": "admin.os",
+      "cve": "CVE-2023-36028",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-11-20",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-11-20",
+      "epss": 0.57012,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:windows_10_1507",
+        "microsoft:windows_10_1607",
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_11_23h2",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022"
+      ]
+    },
+    {
+      "id": "admin.monitor:CVE-2021-25296",
+      "asset": "admin",
+      "component": "admin.monitor",
+      "cve": "CVE-2021-25296",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.96507,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": []
+    },
+    {
+      "id": "admin.monitor:CVE-2023-51072",
+      "asset": "admin",
+      "component": "admin.monitor",
+      "cve": "CVE-2023-51072",
+      "av": "N",
+      "cvss": 5.4,
+      "exploitability": 2.268203784,
+      "impact": 2.7267508438373356,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-02-09",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+      "cvss_vector_date": "2024-02-09",
+      "epss": 0.00095,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "nagios:nagios_xi"
+      ]
+    },
+    {
+      "id": "admin.monitor:CVE-2023-40933",
+      "asset": "admin",
+      "component": "admin.monitor",
+      "cve": "CVE-2023-40933",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-09-22",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-09-22",
+      "epss": 0.00097,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "nagios:nagios_xi"
+      ]
+    },
+    {
+      "id": "admin.logs:CVE-2023-32707",
+      "asset": "admin",
+      "component": "admin.logs",
+      "cve": "CVE-2023-32707",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-06-07",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-06-07",
+      "epss": 0.89852,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "splunk:splunk",
+        "splunk:splunk_cloud_platform"
+      ]
+    },
+    {
+      "id": "admin.logs:CVE-2023-40598",
+      "asset": "admin",
+      "component": "admin.logs",
+      "cve": "CVE-2023-40598",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-09-05",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-09-05",
+      "epss": 0.00065,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "splunk:splunk",
+        "splunk:splunk_cloud_platform"
+      ]
+    },
+    {
+      "id": "admin.logs:CVE-2023-32706",
+      "asset": "admin",
+      "component": "admin.logs",
+      "cve": "CVE-2023-32706",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 2.83525473,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-06-07",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-06-07",
+      "epss": 0.00055,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "splunk:splunk",
+        "splunk:splunk_cloud_platform"
+      ]
+    },
+    {
+      "id": "user.os:CVE-2024-30051",
+      "asset": "user",
+      "component": "user.os",
+      "cve": "CVE-2024-30051",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-05-14",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-05-14",
+      "epss": 0.00048,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1507",
+        "microsoft:windows_10_1607",
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_11_23h2",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022"
+      ]
+    },
+    {
+      "id": "user.os:CVE-2024-29988",
+      "asset": "user",
+      "component": "user.os",
+      "cve": "CVE-2024-29988",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-04-09",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-04-09",
+      "epss": 0.00226,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_23h2",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022",
+        "microsoft:windows_server_2022_23h2"
+      ]
+    },
+    {
+      "id": "user.os:CVE-2024-26169",
+      "asset": "user",
+      "component": "user.os",
+      "cve": "CVE-2024-26169",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-03-12",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-03-12",
+      "epss": 0.00316,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1507",
+        "microsoft:windows_10_1607",
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_21h2",
+        "microsoft:windows_10_22h2",
+        "microsoft:windows_11_21h2",
+        "microsoft:windows_11_22h2",
+        "microsoft:windows_11_23h2",
+        "microsoft:windows_server_2008",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022",
+        "microsoft:windows_server_2022_23h2"
+      ]
+    },
+    {
+      "id": "user.office:CVE-2024-38021",
+      "asset": "user",
+      "component": "user.office",
+      "cve": "CVE-2024-38021",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-07-09",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-07-09",
+      "epss": 0.00115,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "microsoft:365_apps",
+        "microsoft:office",
+        "microsoft:office_long_term_servicing_channel"
+      ]
+    },
+    {
+      "id": "user.office:CVE-2023-35311",
+      "asset": "user",
+      "component": "user.office",
+      "cve": "CVE-2023-35311",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-07-11",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-07-11",
+      "epss": 0.01769,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:365_apps",
+        "microsoft:office",
+        "microsoft:office_long_term_servicing_channel",
+        "microsoft:outlook"
+      ]
+    },
+    {
+      "id": "user.office:CVE-2021-38646",
+      "asset": "user",
+      "component": "user.office",
+      "cve": "CVE-2021-38646",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-12-28",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-12-28",
+      "epss": 0.17921,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:365_apps",
+        "microsoft:office"
+      ]
+    },
+    {
+      "id": "user.browser:CVE-2024-5839",
+      "asset": "user",
+      "component": "user.browser",
+      "cve": "CVE-2024-5839",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 2.83525473,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-07-03",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2024-07-03",
+      "epss": 0.00054,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "google:chrome"
+      ]
+    },
+    {
+      "id": "fw_ext.asa:CVE-2020-3187",
+      "asset": "fw_ext",
+      "component": "fw_ext.asa",
+      "cve": "CVE-2020-3187",
+      "av": "N",
+      "cvss": 9.1,
+      "exploitability": 3.887042775,
+      "impact": 5.177088,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.97297,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": []
+    },
+    {
+      "id": "fw_int.pfsense:CVE-2023-42327",
+      "asset": "fw_int",
+      "component": "fw_int.pfsense",
+      "cve": "CVE-2023-42327",
+      "av": "N",
+      "cvss": 5.4,
+      "exploitability": 2.268203784,
+      "impact": 2.7267508438373356,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-11-16",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N",
+      "cvss_vector_date": "2023-11-16",
+      "epss": 0.00083,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "netgate:pfsense"
+      ]
+    },
+    {
+      "id": "fw_int.pfsense:CVE-2023-48123",
+      "asset": "fw_int",
+      "component": "fw_int.pfsense",
+      "cve": "CVE-2023-48123",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-12-12",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-12-12",
+      "epss": 0.0017,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "netgate:pfsense",
+        "netgate:pfsense_plus"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "dependent": "web.http",
+      "prerequisite": "web.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "web.tomcat",
+      "prerequisite": "web.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "dns.bind",
+      "prerequisite": "dns.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "dns.pdns",
+      "prerequisite": "dns.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "app.weblogic",
+      "prerequisite": "app.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "app.jre",
+      "prerequisite": "app.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "app.http",
+      "prerequisite": "app.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "db.sql",
+      "prerequisite": "db.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "db.backup",
+      "prerequisite": "db.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "ftp.ftp",
+      "prerequisite": "ftp.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "admin.monitor",
+      "prerequisite": "admin.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "admin.logs",
+      "prerequisite": "admin.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "user.office",
+      "prerequisite": "user.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "user.browser",
+      "prerequisite": "user.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "fw_int.gateway",
+      "prerequisite": "fw_int.pfsense",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "web.http",
+      "prerequisite": "web.tomcat",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "app.weblogic",
+      "prerequisite": "app.jre",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "app.http",
+      "prerequisite": "app.weblogic",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "web.http",
+      "prerequisite": "app.weblogic",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "web.http",
+      "prerequisite": "dns.bind",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "web.http",
+      "prerequisite": "admin.monitor",
+      "rules": [
+        "SCR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "app.weblogic",
+      "prerequisite": "db.sql",
+      "rules": [
+        "SR",
+        "DR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "app.weblogic",
+      "prerequisite": "ftp.ftp",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "app.weblogic",
+      "prerequisite": "dns.bind",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "app.weblogic",
+      "prerequisite": "admin.monitor",
+      "rules": [
+        "SCR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "web.http",
+      "prerequisite": "fw_ext.asa",
+      "rules": [
+        "NR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "dns.bind",
+      "prerequisite": "fw_ext.asa",
+      "rules": [
+        "NR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "app.weblogic",
+      "prerequisite": "fw_int.gateway",
+      "rules": [
+        "NR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "user.os",
+      "prerequisite": "fw_int.gateway",
+      "rules": [
+        "NR"
+      ],
+      "mitigation": 0.8
+    },
+    {
+      "dependent": "db.sql",
+      "prerequisite": "db.backup",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.8
+    }
+  ],
+  "network": [
+    {
+      "source": "EXT",
+      "target": "fw_ext",
+      "access": 0.94,
+      "mitigation": 0.95,
+      "baseline": 0.12,
+      "forwarding": true
+    },
+    {
+      "source": "fw_ext",
+      "target": "web",
+      "access": 0.95,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "web",
+      "target": "fw_int",
+      "access": 0.85,
+      "mitigation": 0.8,
+      "baseline": 0.15,
+      "forwarding": true
+    },
+    {
+      "source": "fw_ext",
+      "target": "dns",
+      "access": 0.95,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "dns",
+      "target": "fw_int",
+      "access": 0.85,
+      "mitigation": 0.8,
+      "baseline": 0.15,
+      "forwarding": true
+    },
+    {
+      "source": "fw_int",
+      "target": "app",
+      "access": 0.92,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "fw_int",
+      "target": "user",
+      "access": 0.92,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "app",
+      "target": "db",
+      "access": 0.93,
+      "mitigation": 0.92,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "app",
+      "target": "ftp",
+      "access": 0.93,
+      "mitigation": 0.92,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "app",
+      "target": "admin",
+      "access": 0.93,
+      "mitigation": 0.92,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "app",
+      "target": "dns",
+      "access": 0.93,
+      "mitigation": 0.92,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "user",
+      "target": "fw_int",
+      "access": 0.68,
+      "mitigation": 0.68,
+      "baseline": 0.12,
+      "forwarding": true
+    }
+  ],
+  "external_entries": [
+    "fw_ext"
+  ]
+}

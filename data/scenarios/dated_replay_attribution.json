@@ -1,0 +1,465 @@
+{
+  "release_sha256": "b4411a2767ffaab18e75a27d0407a7d1d7bc80a9a5051b9c3a6b2690a4bb202b",
+  "schedules_sha256": "9fd7addc64fd570a60b207768312d105fac19a3ddacda1eaac39ce1e97a279bb",
+  "evidence_sha256": "3501c667eed7dc01f2a8652379162e946b6bd3746de1e8bd68124d6783bd111d",
+  "capacity": 0.15,
+  "followup_days": 60,
+  "split_year": 2024,
+  "protocol": "Daily non-KEV backlog and seats by decision year, KEVs by publication year. X=1 before listing. Shared KEV prefix. Fresh tier uses Two-tier CVSS ordering.",
+  "yearly_strata": [
+    {
+      "year": 2021,
+      "backlog_cve_days": 1672153,
+      "complete_cve_days": 1585860,
+      "x1_cve_days": 331438,
+      "non_kev_seats": 2091,
+      "x1_seats": 2079,
+      "addressable": 32,
+      "complete_share": 0.9483940763793743,
+      "x0_seats": 12,
+      "x0_seat_share": 0.005738880918220947,
+      "addressable_x0": 4,
+      "dated_el_capture_x0": 0.0,
+      "dated_el_capture": 0.8125,
+      "two_tier_capture_x0": 0.0,
+      "two_tier_capture": 0.34375,
+      "x1_seat_share": 0.994261119081779,
+      "addressable_x1": 28,
+      "dated_el_capture_x1": 0.9285714285714286,
+      "two_tier_capture_x1": 0.39285714285714285,
+      "pre_kev_x1_share": 0.875
+    },
+    {
+      "year": 2022,
+      "backlog_cve_days": 8541719,
+      "complete_cve_days": 8426180,
+      "x1_cve_days": 2205310,
+      "non_kev_seats": 3668,
+      "x1_seats": 3651,
+      "addressable": 39,
+      "complete_share": 0.9864735658009822,
+      "x0_seats": 17,
+      "x0_seat_share": 0.004634678298800436,
+      "addressable_x0": 8,
+      "dated_el_capture_x0": 0.0,
+      "dated_el_capture": 0.6153846153846154,
+      "two_tier_capture_x0": 0.5,
+      "two_tier_capture": 0.4358974358974359,
+      "x1_seat_share": 0.9953653217011995,
+      "addressable_x1": 31,
+      "dated_el_capture_x1": 0.7741935483870968,
+      "two_tier_capture_x1": 0.41935483870967744,
+      "pre_kev_x1_share": 0.7948717948717948
+    },
+    {
+      "year": 2023,
+      "backlog_cve_days": 16913458,
+      "complete_cve_days": 16792772,
+      "x1_cve_days": 4298080,
+      "non_kev_seats": 4261,
+      "x1_seats": 4232,
+      "addressable": 68,
+      "complete_share": 0.9928644987914358,
+      "x0_seats": 29,
+      "x0_seat_share": 0.006805914104670265,
+      "addressable_x0": 16,
+      "dated_el_capture_x0": 0.0,
+      "dated_el_capture": 0.5588235294117647,
+      "two_tier_capture_x0": 0.4375,
+      "two_tier_capture": 0.3088235294117647,
+      "x1_seat_share": 0.9931940858953298,
+      "addressable_x1": 52,
+      "dated_el_capture_x1": 0.7307692307692307,
+      "two_tier_capture_x1": 0.2692307692307692,
+      "pre_kev_x1_share": 0.7647058823529411
+    },
+    {
+      "year": 2024,
+      "backlog_cve_days": 27632032,
+      "complete_cve_days": 26440390,
+      "x1_cve_days": 5589298,
+      "non_kev_seats": 5908,
+      "x1_seats": 5902,
+      "addressable": 69,
+      "complete_share": 0.9568746156634446,
+      "x0_seats": 6,
+      "x0_seat_share": 0.001015572105619499,
+      "addressable_x0": 24,
+      "dated_el_capture_x0": 0.041666666666666664,
+      "dated_el_capture": 0.4782608695652174,
+      "two_tier_capture_x0": 0.20833333333333334,
+      "two_tier_capture": 0.463768115942029,
+      "x1_seat_share": 0.9989844278943805,
+      "addressable_x1": 45,
+      "dated_el_capture_x1": 0.7111111111111111,
+      "two_tier_capture_x1": 0.6,
+      "pre_kev_x1_share": 0.6521739130434783
+    },
+    {
+      "year": 2025,
+      "backlog_cve_days": 41254585,
+      "complete_cve_days": 39828668,
+      "x1_cve_days": 7389452,
+      "non_kev_seats": 6937,
+      "x1_seats": 6808,
+      "addressable": 102,
+      "complete_share": 0.9654361569750368,
+      "x0_seats": 129,
+      "x0_seat_share": 0.018595934842150785,
+      "addressable_x0": 65,
+      "dated_el_capture_x0": 0.015384615384615385,
+      "dated_el_capture": 0.2549019607843137,
+      "two_tier_capture_x0": 0.36923076923076925,
+      "two_tier_capture": 0.43137254901960786,
+      "x1_seat_share": 0.9814040651578492,
+      "addressable_x1": 37,
+      "dated_el_capture_x1": 0.6756756756756757,
+      "two_tier_capture_x1": 0.5405405405405406,
+      "pre_kev_x1_share": 0.3627450980392157
+    },
+    {
+      "year": 2026,
+      "backlog_cve_days": 48386288,
+      "complete_cve_days": 46509298,
+      "x1_cve_days": 7922201,
+      "non_kev_seats": 12031,
+      "x1_seats": 11817,
+      "addressable": 90,
+      "complete_share": 0.9612082249417438,
+      "x0_seats": 214,
+      "x0_seat_share": 0.017787382594963014,
+      "addressable_x0": 72,
+      "dated_el_capture_x0": 0.0,
+      "dated_el_capture": 0.15555555555555556,
+      "two_tier_capture_x0": 0.5138888888888888,
+      "two_tier_capture": 0.5444444444444444,
+      "x1_seat_share": 0.982212617405037,
+      "addressable_x1": 18,
+      "dated_el_capture_x1": 0.7777777777777778,
+      "two_tier_capture_x1": 0.6666666666666666,
+      "pre_kev_x1_share": 0.2
+    }
+  ],
+  "shift_share_2023_2026": {
+    "delta_pp": -40.326797385620914,
+    "prevalence_shift_pp": -42.594268476621416,
+    "within_stratum_pp": 2.267471091000505
+  },
+  "counterfactuals": [
+    {
+      "cohort": "2021",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 32,
+      "captured": 26,
+      "capture": 0.8125
+    },
+    {
+      "cohort": "2021",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 32,
+      "captured": 16,
+      "capture": 0.5
+    },
+    {
+      "cohort": "2021",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 32,
+      "captured": 24,
+      "capture": 0.75
+    },
+    {
+      "cohort": "2021",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 32,
+      "captured": 19,
+      "capture": 0.59375
+    },
+    {
+      "cohort": "2021",
+      "policy": "Two-tier",
+      "addressable": 32,
+      "captured": 11,
+      "capture": 0.34375
+    },
+    {
+      "cohort": "2022",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 39,
+      "captured": 24,
+      "capture": 0.6153846153846154
+    },
+    {
+      "cohort": "2022",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 39,
+      "captured": 15,
+      "capture": 0.38461538461538464
+    },
+    {
+      "cohort": "2022",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 39,
+      "captured": 21,
+      "capture": 0.5384615384615384
+    },
+    {
+      "cohort": "2022",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 39,
+      "captured": 26,
+      "capture": 0.6666666666666666
+    },
+    {
+      "cohort": "2022",
+      "policy": "Two-tier",
+      "addressable": 39,
+      "captured": 17,
+      "capture": 0.4358974358974359
+    },
+    {
+      "cohort": "2023",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 68,
+      "captured": 38,
+      "capture": 0.5588235294117647
+    },
+    {
+      "cohort": "2023",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 68,
+      "captured": 12,
+      "capture": 0.17647058823529413
+    },
+    {
+      "cohort": "2023",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 68,
+      "captured": 42,
+      "capture": 0.6176470588235294
+    },
+    {
+      "cohort": "2023",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 68,
+      "captured": 33,
+      "capture": 0.4852941176470588
+    },
+    {
+      "cohort": "2023",
+      "policy": "Two-tier",
+      "addressable": 68,
+      "captured": 21,
+      "capture": 0.3088235294117647
+    },
+    {
+      "cohort": "2024",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 69,
+      "captured": 33,
+      "capture": 0.4782608695652174
+    },
+    {
+      "cohort": "2024",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 69,
+      "captured": 28,
+      "capture": 0.4057971014492754
+    },
+    {
+      "cohort": "2024",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 69,
+      "captured": 36,
+      "capture": 0.5217391304347826
+    },
+    {
+      "cohort": "2024",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 69,
+      "captured": 34,
+      "capture": 0.4927536231884058
+    },
+    {
+      "cohort": "2024",
+      "policy": "Two-tier",
+      "addressable": 69,
+      "captured": 32,
+      "capture": 0.463768115942029
+    },
+    {
+      "cohort": "2025",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 102,
+      "captured": 26,
+      "capture": 0.2549019607843137
+    },
+    {
+      "cohort": "2025",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 102,
+      "captured": 24,
+      "capture": 0.23529411764705882
+    },
+    {
+      "cohort": "2025",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 102,
+      "captured": 32,
+      "capture": 0.3137254901960784
+    },
+    {
+      "cohort": "2025",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 102,
+      "captured": 46,
+      "capture": 0.45098039215686275
+    },
+    {
+      "cohort": "2025",
+      "policy": "Two-tier",
+      "addressable": 102,
+      "captured": 44,
+      "capture": 0.43137254901960786
+    },
+    {
+      "cohort": "2026",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 90,
+      "captured": 14,
+      "capture": 0.15555555555555556
+    },
+    {
+      "cohort": "2026",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 90,
+      "captured": 12,
+      "capture": 0.13333333333333333
+    },
+    {
+      "cohort": "2026",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 90,
+      "captured": 20,
+      "capture": 0.2222222222222222
+    },
+    {
+      "cohort": "2026",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 90,
+      "captured": 49,
+      "capture": 0.5444444444444444
+    },
+    {
+      "cohort": "2026",
+      "policy": "Two-tier",
+      "addressable": 90,
+      "captured": 49,
+      "capture": 0.5444444444444444
+    },
+    {
+      "cohort": "early",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 139,
+      "captured": 88,
+      "capture": 0.6330935251798561
+    },
+    {
+      "cohort": "early",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 139,
+      "captured": 43,
+      "capture": 0.30935251798561153
+    },
+    {
+      "cohort": "early",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 139,
+      "captured": 87,
+      "capture": 0.6258992805755396
+    },
+    {
+      "cohort": "early",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 139,
+      "captured": 78,
+      "capture": 0.5611510791366906
+    },
+    {
+      "cohort": "early",
+      "policy": "Two-tier",
+      "addressable": 139,
+      "captured": 49,
+      "capture": 0.35251798561151076
+    },
+    {
+      "cohort": "late",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 261,
+      "captured": 73,
+      "capture": 0.2796934865900383
+    },
+    {
+      "cohort": "late",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 261,
+      "captured": 64,
+      "capture": 0.24521072796934865
+    },
+    {
+      "cohort": "late",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 261,
+      "captured": 88,
+      "capture": 0.3371647509578544
+    },
+    {
+      "cohort": "late",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 261,
+      "captured": 129,
+      "capture": 0.4942528735632184
+    },
+    {
+      "cohort": "late",
+      "policy": "Two-tier",
+      "addressable": 261,
+      "captured": 125,
+      "capture": 0.4789272030651341
+    },
+    {
+      "cohort": "pooled",
+      "policy": "Dated-EL (baseline)",
+      "addressable": 400,
+      "captured": 161,
+      "capture": 0.4025
+    },
+    {
+      "cohort": "pooled",
+      "policy": "Dated-EL (fixed-denom-1.0)",
+      "addressable": 400,
+      "captured": 107,
+      "capture": 0.2675
+    },
+    {
+      "cohort": "pooled",
+      "policy": "Dated-EL (X-gated-out-when-0)",
+      "addressable": 400,
+      "captured": 175,
+      "capture": 0.4375
+    },
+    {
+      "cohort": "pooled",
+      "policy": "Dated-EL + Freshness-Tier",
+      "addressable": 400,
+      "captured": 207,
+      "capture": 0.5175
+    },
+    {
+      "cohort": "pooled",
+      "policy": "Two-tier",
+      "addressable": 400,
+      "captured": 174,
+      "capture": 0.435
+    }
+  ]
+}

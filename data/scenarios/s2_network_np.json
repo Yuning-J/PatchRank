@@ -1,0 +1,706 @@
+{
+  "id": "s2_network_np",
+  "snapshot_date": "2024-08-08",
+  "provenance": "Legacy Scenario 2 and Figure IllationRepro; dated signals: day-sealed schema-7 b4411a2767ffaab18e75a27d0407a7d1d7bc80a9a5051b9c3a6b2690a4bb202b",
+  "hosts": [
+    "h-fw1",
+    "h-fw2",
+    "h-vpn",
+    "h-mail",
+    "h-web",
+    "h-dc"
+  ],
+  "assets": [
+    {
+      "id": "fw1",
+      "name": "Firewall 1",
+      "host": "h-fw1",
+      "biz_level": 2,
+      "zone": "DMZ"
+    },
+    {
+      "id": "fw2",
+      "name": "Firewall 2",
+      "host": "h-fw2",
+      "biz_level": 2,
+      "zone": "DMZ"
+    },
+    {
+      "id": "vpn",
+      "name": "VPN Appliance",
+      "host": "h-vpn",
+      "biz_level": 4,
+      "zone": "DMZ"
+    },
+    {
+      "id": "mail",
+      "name": "App Delivery / Mail Gateway",
+      "host": "h-mail",
+      "biz_level": 5,
+      "zone": "Internal"
+    },
+    {
+      "id": "web",
+      "name": "Web / SSL-VPN Gateway",
+      "host": "h-web",
+      "biz_level": 4,
+      "zone": "Internal"
+    },
+    {
+      "id": "dc",
+      "name": "Domain Controller",
+      "host": "h-dc",
+      "biz_level": 6,
+      "zone": "Core"
+    }
+  ],
+  "components": [
+    {
+      "id": "fw1.platform",
+      "asset": "fw1",
+      "product": "F5 BIG-IP",
+      "version": "legacy case deployment",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "fw1.service",
+      "asset": "fw1",
+      "product": "Firewall 1 service",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "fw2.platform",
+      "asset": "fw2",
+      "product": "Juniper Junos",
+      "version": "legacy case deployment",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "fw2.service",
+      "asset": "fw2",
+      "product": "Firewall 2 service",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "vpn.platform",
+      "asset": "vpn",
+      "product": "Pulse Connect Secure",
+      "version": "legacy case deployment",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "vpn.service",
+      "asset": "vpn",
+      "product": "VPN Appliance service",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "mail.platform",
+      "asset": "mail",
+      "product": "Citrix ADC / Gateway",
+      "version": "legacy case deployment",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "mail.service",
+      "asset": "mail",
+      "product": "App Delivery / Mail Gateway service",
+      "version": "fixture",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "web.platform",
+      "asset": "web",
+      "product": "Fortinet FortiOS",
+      "version": "legacy case deployment",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "web.service",
+      "asset": "web",
+      "product": "Web / SSL-VPN Gateway service",
+      "version": "fixture",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "dc.platform",
+      "asset": "dc",
+      "product": "Microsoft Windows Server",
+      "version": "legacy case deployment",
+      "cost": 5,
+      "downtime_hours": 2.5
+    },
+    {
+      "id": "dc.service",
+      "asset": "dc",
+      "product": "Domain Controller service",
+      "version": "fixture",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "web.aux",
+      "asset": "web",
+      "product": "Fortinet FortiProxy",
+      "version": "legacy case",
+      "cost": 3,
+      "downtime_hours": 0.75
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "fw1.platform:CVE-2020-5902",
+      "asset": "fw1",
+      "component": "fw1.platform",
+      "cve": "CVE-2020-5902",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.97542,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "f5:big-ip_access_policy_manager",
+        "f5:big-ip_advanced_firewall_manager",
+        "f5:big-ip_advanced_web_application_firewall",
+        "f5:big-ip_analytics",
+        "f5:big-ip_application_acceleration_manager",
+        "f5:big-ip_application_security_manager",
+        "f5:big-ip_ddos_hybrid_defender",
+        "f5:big-ip_domain_name_system",
+        "f5:big-ip_fraud_protection_service",
+        "f5:big-ip_global_traffic_manager",
+        "f5:big-ip_link_controller",
+        "f5:big-ip_local_traffic_manager",
+        "f5:big-ip_policy_enforcement_manager",
+        "f5:ssl_orchestrator"
+      ]
+    },
+    {
+      "id": "fw2.platform:CVE-2020-1631",
+      "asset": "fw2",
+      "component": "fw2.platform",
+      "cve": "CVE-2020-1631",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.00529,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "juniper:junos"
+      ]
+    },
+    {
+      "id": "vpn.platform:CVE-2019-11510",
+      "asset": "vpn",
+      "component": "vpn.platform",
+      "cve": "CVE-2019-11510",
+      "av": "N",
+      "cvss": 10.0,
+      "exploitability": 3.9,
+      "impact": 6.0,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; specified VPN subscore correction; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.9738,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "ivanti:connect_secure"
+      ]
+    },
+    {
+      "id": "vpn.platform:CVE-2019-11540",
+      "asset": "vpn",
+      "component": "vpn.platform",
+      "cve": "CVE-2019-11540",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-01-27",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-01-27",
+      "epss": 0.03547,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "ivanti:connect_secure",
+        "pulsesecure:pulse_connect_secure",
+        "pulsesecure:pulse_policy_secure"
+      ]
+    },
+    {
+      "id": "mail.platform:CVE-2019-19781",
+      "asset": "mail",
+      "component": "mail.platform",
+      "cve": "CVE-2019-19781",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.97538,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "citrix:application_delivery_controller_firmware",
+        "citrix:gateway_firmware",
+        "citrix:netscaler_gateway_firmware"
+      ]
+    },
+    {
+      "id": "mail.platform:CVE-2022-27518",
+      "asset": "mail",
+      "component": "mail.platform",
+      "cve": "CVE-2022-27518",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-12-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-12-14",
+      "epss": 0.20483,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "citrix:application_delivery_controller_firmware",
+        "citrix:gateway_firmware"
+      ]
+    },
+    {
+      "id": "web.platform:CVE-2018-13379",
+      "asset": "web",
+      "component": "web.platform",
+      "cve": "CVE-2018-13379",
+      "av": "N",
+      "cvss": 9.1,
+      "exploitability": 3.9,
+      "impact": 5.2,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; specified FortiOS CVSS 3.1 correction (dated CNA vector); archived CVSS vector date 2021-06-03",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H",
+      "cvss_vector_date": "2021-06-03",
+      "epss": 0.96863,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "fortinet:fortios",
+        "fortinet:fortiproxy"
+      ]
+    },
+    {
+      "id": "web.aux:CVE-2021-43206",
+      "asset": "web",
+      "component": "web.aux",
+      "cve": "CVE-2021-43206",
+      "av": "N",
+      "cvss": 4.3,
+      "exploitability": 2.83525473,
+      "impact": 1.4124,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-05-13",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+      "cvss_vector_date": "2022-05-13",
+      "epss": 0.00072,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "fortinet:fortios",
+        "fortinet:fortiproxy"
+      ]
+    },
+    {
+      "id": "dc.platform:CVE-2020-1472",
+      "asset": "dc",
+      "component": "dc.platform",
+      "cve": "CVE-2020-1472",
+      "av": "N",
+      "cvss": 10.0,
+      "exploitability": 3.887042775,
+      "impact": 6.0477304915445185,
+      "scope_changed": true,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-01-04",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-01-04",
+      "epss": 0.40299,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "microsoft:windows_server_1903",
+        "microsoft:windows_server_1909",
+        "microsoft:windows_server_2004",
+        "microsoft:windows_server_2008",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_20h2",
+        "opensuse:leap",
+        "oracle:zfs_storage_appliance_kit",
+        "samba:samba",
+        "synology:directory_server"
+      ]
+    },
+    {
+      "id": "dc.platform:CVE-2021-31955",
+      "asset": "dc",
+      "component": "dc.platform",
+      "cve": "CVE-2021-31955",
+      "av": "L",
+      "cvss": 5.5,
+      "exploitability": 1.83457659,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-08-01",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2023-08-01",
+      "epss": 0.01042,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_10_1809",
+        "microsoft:windows_10_1909",
+        "microsoft:windows_10_2004",
+        "microsoft:windows_10_20h2",
+        "microsoft:windows_10_21h1",
+        "microsoft:windows_server_2004",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_20h2"
+      ]
+    },
+    {
+      "id": "dc.platform:CVE-2021-42278",
+      "asset": "dc",
+      "component": "dc.platform",
+      "cve": "CVE-2021-42278",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 1.62014556,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-07-03",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-07-03",
+      "epss": 0.0063,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "microsoft:windows_server_2004",
+        "microsoft:windows_server_2008",
+        "microsoft:windows_server_2012",
+        "microsoft:windows_server_2016",
+        "microsoft:windows_server_2019",
+        "microsoft:windows_server_2022",
+        "microsoft:windows_server_20h2"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "dependent": "fw1.service",
+      "prerequisite": "fw1.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "fw2.service",
+      "prerequisite": "fw2.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "vpn.service",
+      "prerequisite": "vpn.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "mail.service",
+      "prerequisite": "mail.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "web.service",
+      "prerequisite": "web.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "dc.service",
+      "prerequisite": "dc.platform",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "mail.service",
+      "prerequisite": "dc.service",
+      "rules": [
+        "SCR"
+      ],
+      "mitigation": 0.78
+    },
+    {
+      "dependent": "web.service",
+      "prerequisite": "dc.service",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.85
+    }
+  ],
+  "network": [
+    {
+      "source": "EXT",
+      "target": "fw1",
+      "access": 0.95,
+      "mitigation": 0.92,
+      "baseline": 0.13,
+      "forwarding": true
+    },
+    {
+      "source": "EXT",
+      "target": "fw2",
+      "access": 0.88,
+      "mitigation": 0.86,
+      "baseline": 0.12,
+      "forwarding": true
+    },
+    {
+      "source": "fw1",
+      "target": "vpn",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "vpn",
+      "target": "fw1",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "fw2",
+      "target": "vpn",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "vpn",
+      "target": "fw2",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "fw1",
+      "target": "mail",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "mail",
+      "target": "fw1",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "vpn",
+      "target": "mail",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "mail",
+      "target": "vpn",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "mail",
+      "target": "web",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "web",
+      "target": "mail",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "vpn",
+      "target": "dc",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "dc",
+      "target": "vpn",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "web",
+      "target": "dc",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    },
+    {
+      "source": "dc",
+      "target": "web",
+      "access": 0.87,
+      "mitigation": 0.85,
+      "baseline": 0.04,
+      "forwarding": false
+    }
+  ],
+  "external_entries": [
+    "fw1",
+    "fw2"
+  ],
+  "variants": {
+    "NP-1": {
+      "remove_links": []
+    },
+    "NP-1a": {
+      "remove_links": [
+        [
+          "vpn",
+          "dc"
+        ],
+        [
+          "dc",
+          "vpn"
+        ]
+      ]
+    },
+    "NP-1b": {
+      "remove_links": [
+        [
+          "EXT",
+          "fw2"
+        ]
+      ]
+    },
+    "NP-2": {
+      "remove_links": [
+        [
+          "vpn",
+          "dc"
+        ],
+        [
+          "dc",
+          "vpn"
+        ],
+        [
+          "EXT",
+          "fw2"
+        ]
+      ]
+    }
+  }
+}

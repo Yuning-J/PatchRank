@@ -1,0 +1,463 @@
+"""Dual-graph model. The frozen inventory and criticalities survive patching."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+from itertools import pairwise
+import math
+
+import networkx as nx
+
+from .paths import noisy_or, yen
+from .priors import DEFAULT_WEIGHTS, PRIORS, likelihood
+from .scenario import EXT, group
+
+EPSILON = 1e-6
+CASCADE_MODES = ("cross_host", "same_host", "legacy_pl", "none")
+AVAILABILITY_LEVELS = {"H": 1.0, "L": .5, "N": 0.0}
+
+
+@dataclass(frozen=True)
+class Config:
+    prior: str = "VulRG-EL"
+    el_weights: tuple[float, float, float] = DEFAULT_WEIGHTS
+    propagation_weights: tuple[float, float] = (.5, .5)
+    criticality_weights: tuple[float, float] = (.5, .5)
+    component_floor: float = .15
+    propagation_threshold: float = .25
+    criticality_threshold: float = .55
+    network_mix: float = .5
+    scope_bonus: float = .25
+    k: int = 5
+    no_dependency: bool = False
+    uniform_centrality: bool = False
+    uniform_business: bool = False
+    no_mitigation: bool = False
+    cascade_mode: str = "cross_host"
+    max_cascade_hops: int = 3
+    availability_weight: float = .5
+    intra_asset_cascade_weight: float = .15
+    respect_forwarding: bool = True
+
+    def __post_init__(self):
+        for weights, length in ((self.el_weights, 3), (self.propagation_weights, 2),
+                                (self.criticality_weights, 2)):
+            if (len(weights) != length or not all(0 <= w <= 1 for w in weights)
+                    or not math.isclose(math.fsum(weights), 1, abs_tol=1e-12)):
+                raise ValueError("Weights must be nonnegative and sum to one")
+        if (self.prior not in PRIORS or not 0 < self.component_floor <= 1
+                or not all(0 <= x <= 1 for x in (self.propagation_threshold, self.criticality_threshold,
+                                                 self.network_mix, self.scope_bonus,
+                                                 self.availability_weight,
+                                                 self.intra_asset_cascade_weight))
+                or type(self.k) is not int or self.k < 1
+                or self.cascade_mode not in CASCADE_MODES
+                or type(self.max_cascade_hops) is not int or self.max_cascade_hops < 1
+                or type(self.respect_forwarding) is not bool):
+            raise ValueError("Invalid model settings")
+
+    @property
+    def effective_cascade_mode(self):
+        return "none" if self.no_dependency else self.cascade_mode
+
+
+@dataclass(frozen=True)
+class InstanceRisk:
+    el: float
+    pl: float
+    impact: float
+    direct: float
+    indirect: float
+    downstream: tuple  # (path, attenuation, cascade term of the path's last component)
+
+
+@dataclass(frozen=True)
+class Reduction:
+    direct: float
+    indirect: float
+    network: float
+
+    @property
+    def total(self):
+        return math.fsum((self.direct, self.indirect, self.network))
+
+
+@dataclass(frozen=True)
+class RiskState:
+    """Risk of one patched inventory.
+
+    ``exploits`` and ``weights`` describe every link as the last hop into its own target asset;
+    ``transit_weights`` describe the same link crossed on the way to a farther target.
+    """
+    patched: frozenset[str]
+    hosts: dict
+    exploits: dict
+    weights: dict
+    paths: dict
+    exposure: dict
+    direct: float
+    indirect: float
+    network: float
+    system: float
+    transit_weights: dict
+
+    @property
+    def host_total(self):
+        return math.fsum((self.direct, self.indirect))
+
+
+def minmax(values):
+    lower, upper = min(values.values()), max(values.values())
+    return {key: (value - lower) / (upper - lower) if upper > lower else .5
+            for key, value in values.items()}
+
+
+def availability_impact(vuln):
+    """Normalized CVSS Availability impact; the impact subscore stands in when no vector states it."""
+    for metric in (vuln.cvss_vector or "").split("/"):
+        name, _, level = metric.partition(":")
+        if name == "A":
+            if level not in AVAILABILITY_LEVELS:
+                raise ValueError(f"Unsupported Availability metric for {vuln.id}: {vuln.cvss_vector}")
+            return AVAILABILITY_LEVELS[level]
+    return min(1.0, vuln.impact / 6.0)
+
+
+def bounded_hop_paths(graph, source, max_hops):
+    """Minimum-distance path from source to every node within max_hops edges.
+
+    Synchronous Bellman-Ford rounds: after round h a label is the best walk of at most h edges,
+    so no path exceeds the bound. Equal distances resolve to the lexicographically smallest path.
+    Returns (distances, paths) keyed by node, source included.
+    """
+    labels = {source: (0.0, (source,))}
+    frontier = labels
+    for _ in range(max_hops):
+        improved = {}
+        for node, (distance, path) in frontier.items():
+            for neighbor, attributes in graph[node].items():
+                candidate = (distance + attributes["distance"], path + (neighbor,))
+                incumbent = improved.get(neighbor) or labels.get(neighbor)
+                if incumbent is None or candidate < incumbent:
+                    improved[neighbor] = candidate
+        if not improved:
+            break
+        labels = labels | improved
+        frontier = improved
+    distances, paths = {}, {}
+    for node, (distance, path) in labels.items():
+        distances[node] = distance
+        paths[node] = path
+    return distances, paths
+
+
+def _exact_weighted_betweenness(digraph, weight="distance"):
+    """Normalized directed betweenness, computed one weakly connected component at a time.
+
+    Shortest paths never leave a component, so the per-component pair counts equal the
+    whole-graph counts. Each component is copied in graph order: a subgraph view iterates
+    its node set, whose order follows the string hash seed of the process.
+    """
+    betweenness = dict.fromkeys(digraph.nodes, 0.0)
+    node_count = len(digraph)
+    if node_count <= 2:
+        return betweenness
+    scale = 1.0 / ((node_count - 1) * (node_count - 2))
+    for members in nx.weakly_connected_components(digraph):
+        # A directed path needs an interior node, so one or two nodes carry no betweenness.
+        if len(members) <= 2:
+            continue
+        component = nx.DiGraph()
+        component.add_nodes_from(node for node in digraph if node in members)
+        for node in component:
+            for neighbor, attributes in digraph[node].items():
+                component.add_edge(node, neighbor, **attributes)
+        pair_counts = nx.betweenness_centrality(component, weight=weight, normalized=False)
+        for node, pair_count in pair_counts.items():
+            betweenness[node] = pair_count * scale
+    return betweenness
+
+
+class RiskModel:
+    def __init__(self, scenario, config=Config()):
+        self.scenario = scenario
+        self.config = config
+        self.components_by_asset = group(scenario.components.values(), lambda c: c.asset)
+        self.assets_by_host = group(scenario.assets.values(), lambda a: a.host)
+        self.instances_by_component = group(scenario.vulnerabilities.values(), lambda v: v.component)
+        self.host_of = {v.id: scenario.assets[v.asset].host for v in scenario.vulnerabilities.values()}
+        self.instances_by_host = group(scenario.vulnerabilities, self.host_of.__getitem__)
+        self.fd = nx.DiGraph()
+        self.fd.add_nodes_from(scenario.components)
+        for dep in scenario.dependencies:
+            rho = dep.tau * (1.0 if config.no_mitigation else dep.mitigation)
+            self.fd.add_edge(dep.dependent, dep.prerequisite, rho=rho, distance=-math.log(rho))
+        self.propagation = self.fd.reverse(copy=True)
+        degree = dict(self.propagation.out_degree(weight="rho"))
+        between = _exact_weighted_betweenness(self.propagation)
+        rank = nx.pagerank(self.fd, alpha=.85, weight=None, tol=1e-13, max_iter=1000)
+        self.centrality_raw = dict(degree=degree, betweenness=between, pagerank=rank)
+        self.centrality_normalized = {name: minmax(values) for name, values in self.centrality_raw.items()}
+        self.centrality = {
+            c: config.component_floor + (1 - config.component_floor) * (
+                .5 if config.uniform_centrality else math.fsum(
+                    values[c] for values in self.centrality_normalized.values()) / 3)
+            for c in scenario.components
+        }
+        self.asset_centrality = {asset: math.fsum(self.centrality[c.id] for c in components)
+                                 / len(components) for asset, components in self.components_by_asset.items()}
+        self.business = {a.id: .5 if config.uniform_business else a.biz_level / 6
+                         for a in scenario.assets.values()}
+        wc, wb = config.criticality_weights
+        self.criticality = {a: wc * self.asset_centrality[a] + wb * self.business[a]
+                            for a in scenario.assets}
+        self.targets = tuple(a for a, crit in self.criticality.items()
+                             if crit >= config.criticality_threshold)
+        self.risks = self._instance_risks()
+        self.links = {(edge.source, edge.target): edge for edge in scenario.links}
+        self.incoming = group(self.links, lambda e: e[1])
+        self.network_graph = nx.DiGraph()
+        self.network_graph.add_nodes_from((EXT, *scenario.assets))
+        self.network_graph.add_edges_from(self.links)
+        self.target_graphs = {}
+        self.target_edges = {}
+        self.ancestral_targets = {}
+        reachable = nx.descendants(self.network_graph, EXT) | {EXT}
+        for target in self.targets:
+            ancestors = (nx.ancestors(self.network_graph, target) | {target}) & reachable
+            local = {node: tuple(sorted(neighbor for neighbor in self.network_graph[node]
+                                       if neighbor in ancestors)) for node in sorted(ancestors)}
+            # Simple paths end at the target, so its outgoing links never lie on a route to it.
+            local[target] = ()
+            self.target_graphs[target] = local
+            edges = tuple((u, v) for u, neighbors in local.items() for v in neighbors)
+            self.target_edges[target] = edges
+            for edge in edges:
+                self.ancestral_targets.setdefault(edge, set()).add(target)
+        self._cached_paths = lru_cache(maxsize=12000)(self._paths_for_weights)
+        self.network_instances = group(
+            (v.id for v in scenario.vulnerabilities.values() if v.av in ("N", "A")),
+            lambda key: scenario.vulnerabilities[key].asset)
+        self.exploit_values = {
+            v.id: min(1, self.risks[v.id].el * (1 + config.scope_bonus * v.scope_changed))
+            for v in scenario.vulnerabilities.values() if v.av in ("N", "A")
+        }
+        # A permitted forwarding rule relays transit traffic without exploiting the forwarding
+        # asset, so these weights hold whatever is patched there.
+        self.forwarding_weights = {}
+        if config.respect_forwarding:
+            for pair, edge in self.links.items():
+                if edge.forwarding:
+                    self.forwarding_weights[pair] = -math.log(self.edge_probability(edge, 1.0))
+        self.phi = 1.0
+        baseline = self.full(())
+        if baseline.network > 0:
+            self.phi = baseline.host_total / max(baseline.network, EPSILON)
+        self.initial = self._state(baseline.patched, baseline.hosts, baseline.exploits,
+                                   baseline.weights, baseline.paths, baseline.exposure,
+                                   baseline.transit_weights)
+
+    def _instance_risks(self):
+        config, scenario = self.config, self.scenario
+        mode = config.effective_cascade_mode
+        delta, theta = config.propagation_weights
+        witnesses = {}
+        risks = {}
+        for key, vuln in scenario.vulnerabilities.items():
+            source = vuln.component
+            el = likelihood(vuln, config.prior, config.el_weights)
+            impact = min(1, vuln.impact / 6)
+            pl = delta * vuln.scope_changed + theta * vuln.propagating_malware
+            if config.cascade_mode == "legacy_pl":
+                cascades = pl >= config.propagation_threshold and pl > 0
+            else:
+                eta = config.availability_weight
+                pl = min(1.0, eta * availability_impact(vuln) + (1.0 - eta) * pl)
+                cascades = pl > 0
+            downstream = ()
+            if mode != "none" and cascades:
+                if source not in witnesses:
+                    witnesses[source] = self._downstream_witnesses(source, mode)
+                downstream = witnesses[source]
+            indirect = el * pl * impact * math.fsum(row[2] for row in downstream)
+            risks[key] = InstanceRisk(el, pl, impact, el * impact * self.centrality[source],
+                                      indirect, downstream)
+        return risks
+
+    def _downstream_witnesses(self, source, mode):
+        """(path, attenuation, cascade term) for every component a failure of source disrupts."""
+        scenario = self.scenario
+        source_asset = scenario.components[source].asset
+        graph = self.propagation
+        if mode != "cross_host":
+            host_components = []
+            for asset in self.assets_by_host[scenario.assets[source_asset].host]:
+                for component in self.components_by_asset[asset.id]:
+                    host_components.append(component.id)
+            graph = self.propagation.subgraph(host_components)
+        if mode == "legacy_pl":
+            distance, paths = nx.single_source_dijkstra(graph, source, weight="distance")
+        else:
+            distance, paths = bounded_hop_paths(graph, source, self.config.max_cascade_hops)
+        witnesses = []
+        for target in sorted(distance):
+            if target != source:
+                attenuation = math.exp(-distance[target])
+                witnesses.append((tuple(paths[target]), attenuation,
+                                  self._cascade_term(mode, source_asset, target, attenuation)))
+        return tuple(witnesses)
+
+    def _cascade_term(self, mode, source_asset, target, attenuation):
+        centrality = self.centrality[target]
+        if mode == "legacy_pl":
+            return attenuation * centrality
+        target_asset = self.scenario.components[target].asset
+        if target_asset == source_asset:
+            return self.config.intra_asset_cascade_weight * attenuation * centrality
+        # Every instance is later weighted by its own asset's criticality; the ratio makes a
+        # cross-asset disruption count at the criticality of the disrupted asset instead.
+        return attenuation * centrality * (
+            self.criticality[target_asset] / max(self.criticality[source_asset], EPSILON))
+
+    def edge_strength(self, edge, available):
+        return max(edge.baseline, available)
+
+    def edge_probability(self, edge, exploit):
+        factor = 1.0 if self.config.no_mitigation else edge.mitigation
+        return min(1.0, max(EPSILON, edge.access * exploit * factor))
+
+    def asset_exploit(self, asset, patched):
+        return max((self.exploit_values[v] for v in self.network_instances.get(asset, ())
+                    if v not in patched), default=0.0)
+
+    def host_risk(self, host, patched):
+        keys = [key for key in self.instances_by_host.get(host, ()) if key not in patched]
+        vulns = self.scenario.vulnerabilities
+        return (math.fsum(self.criticality[vulns[key].asset] * self.risks[key].direct for key in keys),
+                math.fsum(self.criticality[vulns[key].asset] * self.risks[key].indirect for key in keys))
+
+    def transit_weight(self, pair, terminal_weight):
+        """Weight of a link crossed on the way to a farther target."""
+        return self.forwarding_weights.get(pair, terminal_weight)
+
+    def _paths_for_weights(self, target, local_weights):
+        weights = dict(zip(self.target_edges[target], local_weights, strict=True))
+        return yen(self.target_graphs[target], weights, EXT, target, self.config.k)
+
+    def route_weights(self, target, weights, changed=None, transit_weights=None, changed_transit=None):
+        """Weight of each link on routes to target: terminal into target, transit elsewhere.
+
+        ``changed`` and ``changed_transit`` override individual links. Without
+        ``transit_weights`` every link takes its terminal weight.
+        """
+        if transit_weights is None:
+            transit_weights, changed_transit = weights, changed
+        terminal_changes = changed or {}
+        transit_changes = changed_transit or {}
+        local = {}
+        for edge in self.target_edges[target]:
+            if edge[1] == target:
+                local[edge] = terminal_changes[edge] if edge in terminal_changes else weights[edge]
+            else:
+                local[edge] = (transit_changes[edge] if edge in transit_changes
+                               else transit_weights[edge])
+        return local
+
+    def path_scores(self, target, weights, changed=None, transit_weights=None, changed_transit=None):
+        """Top-k routes to target; passing ``changed`` memoizes the result per weight vector."""
+        local = self.route_weights(target, weights, changed, transit_weights, changed_transit)
+        if changed is None:
+            return yen(self.target_graphs[target], local, EXT, target, self.config.k)
+        return self._cached_paths(target, tuple(local.values()))
+
+    def _state(self, patched, hosts, exploits, weights, paths, exposure, transit_weights):
+        direct = math.fsum(value[0] for value in hosts.values())
+        indirect = math.fsum(value[1] for value in hosts.values())
+        network = math.fsum(self.criticality[a] * exposure[a] for a in self.targets)
+        mix = self.config.network_mix
+        system = (1 - mix) * math.fsum((direct, indirect)) + mix * self.phi * network
+        return RiskState(patched, hosts, exploits, weights, paths, exposure,
+                         direct, indirect, network, system, transit_weights)
+
+    def validate_patches(self, patched):
+        if not patched <= self.scenario.vulnerabilities.keys():
+            raise ValueError(f"Unknown patch instances: {sorted(patched - self.scenario.vulnerabilities.keys())}")
+
+    def full(self, patched):
+        patched = frozenset(patched)
+        self.validate_patches(patched)
+        hosts = {host: self.host_risk(host, patched) for host in self.scenario.hosts}
+        available = {a: self.asset_exploit(a, patched) for a in self.scenario.assets}
+        exploits = {pair: self.edge_strength(edge, available[edge.target])
+                    for pair, edge in self.links.items()}
+        weights = {pair: -math.log(self.edge_probability(edge, exploits[pair]))
+                   for pair, edge in self.links.items()}
+        transit_weights = {pair: self.transit_weight(pair, weight) for pair, weight in weights.items()}
+        paths = {a: self.path_scores(a, weights, transit_weights=transit_weights)
+                 for a in self.targets}
+        exposure = {a: noisy_or(paths[a]) for a in self.targets}
+        return self._state(patched, hosts, exploits, weights, paths, exposure, transit_weights)
+
+    def reduction(self, before, after):
+        mix = self.config.network_mix
+        return Reduction((1 - mix) * (before.direct - after.direct),
+                         (1 - mix) * (before.indirect - after.indirect),
+                         mix * self.phi * (before.network - after.network))
+
+    def levels(self, state):
+        components = {c: math.fsum(self.risks[v.id].direct + self.risks[v.id].indirect
+                                   for v in self.instances_by_component.get(c, ())
+                                   if v.id not in state.patched) for c in self.scenario.components}
+        assets = {a: math.fsum(components[c.id] for c in items)
+                  for a, items in self.components_by_asset.items()}
+        return {"component": components, "asset": assets,
+                "host": {h: sum(items) for h, items in state.hosts.items()},
+                "system": {"host": state.host_total, "network": state.network,
+                           "system": state.system, "phi": self.phi}}
+
+    def explain(self, before, after):
+        """Telescope ordered Noisy-OR terms, with explicit replacement paths."""
+        reduction = self.reduction(before, after)
+        asset_effects, path_effects, cuts, dependency_effects = [], [], [], []
+        for target in self.targets:
+            old, new = before.paths[target], after.paths[target]
+            exposure_delta = before.exposure[target] - after.exposure[target]
+            scale = self.config.network_mix * self.phi * self.criticality[target]
+            asset_effects.append(dict(asset=target, exposure_before=before.exposure[target],
+                                      exposure_after=after.exposure[target],
+                                      delta_exposure=exposure_delta, contribution=scale * exposure_delta))
+            old_weights = self.route_weights(target, before.weights,
+                                             transit_weights=before.transit_weights)
+            new_weights = self.route_weights(target, after.weights,
+                                             transit_weights=after.transit_weights)
+            for path, probability in old:
+                edges = tuple(pairwise(path))
+                changed = tuple(edge for edge in edges if new_weights[edge] > old_weights[edge])
+                if changed:
+                    remaining = math.exp(-sum(new_weights[edge] for edge in edges))
+                    cuts.append(dict(asset=target, path=path, changed_edges=changed,
+                                     probability_before=probability, same_path_probability_after=remaining,
+                                     gross_route_drop=scale * (probability - remaining)))
+            for index, ((path, previous), (replacement, current)) in enumerate(zip(old, new, strict=True)):
+                other_routes = (math.prod(1 - p for _, p in new[:index])
+                                * math.prod(1 - p for _, p in old[index + 1:]))
+                contribution = scale * (previous - current) * other_routes
+                if contribution > 0:
+                    changed = tuple(edge for edge in pairwise(path)
+                                    if new_weights[edge] > old_weights[edge])
+                    path_effects.append(dict(asset=target, path=path, replacement=replacement,
+                                             probability_before=previous, replacement_probability=current,
+                                             changed_edges=changed, contribution=contribution))
+        for key in sorted(after.patched - before.patched):
+            risk = self.risks[key]
+            asset = self.scenario.vulnerabilities[key].asset
+            factor = (1 - self.config.network_mix) * self.criticality[asset] * risk.el * risk.pl * risk.impact
+            for path, attenuation, weighted in risk.downstream:
+                dependency_effects.append(dict(instance=key, path=path, target=path[-1],
+                                                   attenuation=attenuation, contribution=factor * weighted))
+        return dict(direct=reduction.direct, indirect=reduction.indirect, network=reduction.network,
+                    total=reduction.total, asset_effects=asset_effects,
+                    path_witnesses=sorted(path_effects, key=lambda row: (-row["contribution"], row["path"])),
+                    cut_witnesses=sorted(cuts, key=lambda row: (-row["gross_route_drop"], row["path"])),
+                    dependency_witnesses=sorted(dependency_effects,
+                                                key=lambda row: (-row["contribution"], row["path"])))
