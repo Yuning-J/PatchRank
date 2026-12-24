@@ -10,6 +10,7 @@ from time import perf_counter
 
 import networkx as nx
 import numpy as np
+import scipy.sparse  # noqa: F401 - preload before timing RiskModel PageRank in fresh child processes
 
 from data.scenarios.synthetic_generator import generate
 from vulrg.model import RiskModel, _exact_weighted_betweenness
@@ -86,6 +87,14 @@ def _summarize(samples):
             row[key + "_iqr"] = float(q3 - q1)
         elif key.endswith("_bytes") or key == "max_error":
             row[key] = max(s[key] for s in samples)
+    if "full_seconds" in row and "incremental_seconds" in row:
+        row["paired_speedup_median"] = row["speedup"]
+        row["speedup"] = row["speedup_median"] = float(row["full_seconds"] / max(row["incremental_seconds"], 1e-9))
+    elif "whole_brandes_seconds" in row and "component_brandes_seconds" in row:
+        row["paired_speedup_median"] = row["speedup"]
+        row["speedup"] = row["speedup_median"] = float(
+            row["whole_brandes_seconds"] / max(row["component_brandes_seconds"], 1e-9)
+        )
     return row
 
 
@@ -148,8 +157,7 @@ def diagnostics(repeats=5, quick=False):
                              toggles_supported=TOGGLES, **_summarize(samples)))
         portfolio = [_fresh(size, "portfolio") for _ in range(r)]
         rows.append(dict(experiment="portfolio", budget_fraction=.2, **_summarize(portfolio)))
-        brandes_runs = 1 if size >= 2000 else r
-        brandes = [_fresh(size, "brandes") for _ in range(brandes_runs)]
+        brandes = [_fresh(size, "brandes") for _ in range(r)]
         rows.append(dict(experiment="brandes", **_summarize(brandes)))
     for size in ((10, 50) if quick else (100, 250, 500, 1000)):
         rows.append(dict(experiment="dense_mesh", **_rankings(size, _repeats_for(size, repeats, quick), True)))

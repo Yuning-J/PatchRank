@@ -63,6 +63,18 @@ def _box(ax, x, y, w, h, text, facecolor="white", edgecolor=GRAY, fontsize=6.6,
 
 
 def _arrow(ax, p0, p1, color=GRAY, style="-", lw=.85, rad=0.0):
+    if style == "--" and rad == 0.0:
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        dist = max((dx * dx + dy * dy) ** 0.5, 1e-6)
+        ux, uy = dx / dist, dy / dist
+        shaft_end = (p1[0] - 0.006 * ux, p1[1] - 0.006 * uy)
+        ax.plot([p0[0], shaft_end[0]], [p0[1], shaft_end[1]], color=color, lw=lw + 0.15,
+                linestyle=(0, (1.55, 1.15)), solid_capstyle="butt")
+        head_start = (p1[0] - 0.008 * ux, p1[1] - 0.008 * uy)
+        arrow = FancyArrowPatch(head_start, p1, arrowstyle="-|>", mutation_scale=7.0,
+                                linestyle="-", linewidth=lw, color=color, shrinkA=0, shrinkB=0)
+        ax.add_patch(arrow)
+        return
     arrow = FancyArrowPatch(p0, p1, arrowstyle="-|>", mutation_scale=7.5,
                             linestyle=style, linewidth=lw, color=color,
                             connectionstyle=f"arc3,rad={rad}", shrinkA=1, shrinkB=1)
@@ -76,7 +88,7 @@ def _architecture(walks, root):
     db_row = by_id["db.os:CVE-2023-36028"]
     adm_row = by_id["admin.os:CVE-2023-36028"]
 
-    fig = plt.figure(figsize=(FIG_WIDTH, 2.55))
+    fig = plt.figure(figsize=(FIG_WIDTH, 2.50))
     ax = fig.add_axes([0.005, 0.015, 0.99, 0.97])
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
@@ -95,55 +107,57 @@ def _architecture(walks, root):
         ax.text(px + 0.010, py + ph - 0.048, title, fontsize=6.7, weight="bold", color=BLACK, va="center")
 
     # --- Panel (a): Communication Graph (top) + Dependency Propagation (bottom) ---
-    ax.text(0.020, 0.855, r"Communication graph $G_N$ (transit vs. terminal)", fontsize=6.5,
+    ax.text(0.018, 0.855, r"Communication graph $G_N$ (transit vs. terminal)", fontsize=6.4,
             weight="bold", color=BLUE)
-    _box(ax, 0.020, 0.67, 0.052, 0.11, "EXT", facecolor="#EEF3F7", edgecolor=GRAY, fontsize=6.3, weight="bold")
-    _box(ax, 0.090, 0.67, 0.062, 0.11, "FW_ext\n(fwd)", facecolor="#E8F6F2", edgecolor=TEAL, fontsize=5.9)
-    _box(ax, 0.170, 0.74, 0.058, 0.095, "Web", facecolor="white", edgecolor=GRAY, fontsize=6.1)
-    _box(ax, 0.170, 0.61, 0.058, 0.095, "DNS", facecolor="white", edgecolor=GRAY, fontsize=6.1)
-    _box(ax, 0.244, 0.67, 0.054, 0.11, "FW_int\n(fwd)", facecolor="#E8F6F2", edgecolor=TEAL, fontsize=5.8)
-    _box(ax, 0.309, 0.75, 0.043, 0.10, "App*", facecolor="#FFF2E8", edgecolor=ORANGE, fontsize=6.1, weight="bold")
-    _box(ax, 0.309, 0.60, 0.043, 0.10, "DB*", facecolor="#FFF2E8", edgecolor=RED, fontsize=6.1, weight="bold", lw=1.0)
+    _box(ax, 0.016, 0.67, 0.044, 0.11, "EXT", facecolor="#EEF3F7", edgecolor=GRAY, fontsize=6.1, weight="bold")
+    _box(ax, 0.086, 0.67, 0.054, 0.11, "FW_ext\n(fwd)", facecolor="#E8F6F2", edgecolor=TEAL, fontsize=5.7)
+    _box(ax, 0.165, 0.745, 0.050, 0.092, "Web", facecolor="white", edgecolor=GRAY, fontsize=6.0)
+    _box(ax, 0.165, 0.605, 0.050, 0.092, "DNS", facecolor="white", edgecolor=GRAY, fontsize=6.0)
+    _box(ax, 0.242, 0.67, 0.049, 0.11, "FW_int\n(fwd)", facecolor="#E8F6F2", edgecolor=TEAL, fontsize=5.6)
+    _box(ax, 0.310, 0.75, 0.041, 0.10, "App*", facecolor="#FFF2E8", edgecolor=ORANGE, fontsize=6.0, weight="bold")
+    _box(ax, 0.310, 0.60, 0.041, 0.10, "DB*", facecolor="#FFF2E8", edgecolor=RED, fontsize=6.0, weight="bold", lw=1.0)
 
-    _arrow(ax, (0.072, 0.725), (0.090, 0.725), color=TEAL, style="--", lw=.85)
-    _arrow(ax, (0.152, 0.745), (0.170, 0.780), color=BLUE, lw=.8)
-    _arrow(ax, (0.152, 0.705), (0.170, 0.660), color=BLUE, lw=.8)
-    _arrow(ax, (0.228, 0.780), (0.244, 0.735), color=TEAL, style="--", lw=.85)
-    _arrow(ax, (0.228, 0.660), (0.244, 0.710), color=TEAL, style="--", lw=.85)
-    _arrow(ax, (0.298, 0.735), (0.309, 0.790), color=ORANGE, lw=.9)
+    _arrow(ax, (0.060, 0.725), (0.086, 0.725), color=TEAL, style="--", lw=.9)
+    _arrow(ax, (0.140, 0.748), (0.165, 0.782), color=BLUE, lw=.85)
+    _arrow(ax, (0.140, 0.702), (0.165, 0.658), color=BLUE, lw=.85)
+    _arrow(ax, (0.215, 0.782), (0.242, 0.738), color=TEAL, style="--", lw=.9)
+    _arrow(ax, (0.215, 0.658), (0.242, 0.710), color=TEAL, style="--", lw=.9)
+    _arrow(ax, (0.291, 0.738), (0.310, 0.790), color=ORANGE, lw=.9)
     _arrow(ax, (0.330, 0.750), (0.330, 0.700), color=RED, lw=1.15)
-    ax.text(0.020, 0.545, "Dashed: transit forwarding ($f_e=1$)   Solid: exploit ($q_e^{\\mathrm{term}}$)",
-            fontsize=5.45, color=GRAY)
+    ax.plot([0.018, 0.043], [0.550, 0.550], color=TEAL, lw=1.05, linestyle=(0, (1.55, 1.15)))
+    ax.text(0.047, 0.550, "Transit ($f_e=1$)", fontsize=5.35, color=GRAY, va="center")
+    ax.plot([0.176, 0.200], [0.550, 0.550], color=BLUE, lw=1.05, linestyle="-")
+    ax.text(0.204, 0.550, "Exploit ($q_e^{\\mathrm{term}}$)", fontsize=5.35, color=GRAY, va="center")
 
     ax.plot([0.018, 0.348], [0.505, 0.505], color="#DCE1E5", lw=.6)
-    ax.text(0.020, 0.455, r"Propagation graph $G_{\mathrm{prop}}$ ($H\leq 3$ cross-host hops)",
-            fontsize=6.5, weight="bold", color=ORANGE)
-    _box(ax, 0.022, 0.25, 0.072, 0.125, "db.os\n(patched)", facecolor="#FDECEC", edgecolor=RED,
-         fontsize=6.0, weight="bold", lw=.95)
-    _box(ax, 0.122, 0.25, 0.070, 0.125, "db.sql\n(ER: .75)", facecolor="white", edgecolor=ORANGE, fontsize=5.9)
-    _box(ax, 0.222, 0.25, 0.122, 0.125, "app.weblogic\n(cross-host SR/DR)", facecolor="#FFF2E8",
-         edgecolor=ORANGE, fontsize=5.9, weight="bold")
-    _arrow(ax, (0.094, 0.312), (0.122, 0.312), color=ORANGE, lw=.95)
-    _arrow(ax, (0.192, 0.312), (0.222, 0.312), color=ORANGE, lw=.95)
-    ax.text(0.022, 0.115,
-            "Same CVE on admin.os (#7, $\\Delta R=0.0872$, $\\Delta R_{\\mathrm{net}}=0$)\n"
-            "vs. db.os (#3, $\\Delta R=0.1781$, cuts App$\\rightarrow$DB & DB$\\rightarrow$App cascade)",
-            fontsize=5.8, color=BLACK, linespacing=1.25)
+    ax.text(0.018, 0.455, r"Propagation graph $G_{\mathrm{prop}}$ ($H\leq 3$ cross-host hops)",
+            fontsize=6.4, weight="bold", color=ORANGE)
+    _box(ax, 0.018, 0.255, 0.070, 0.122, "db.os\n(patched)", facecolor="#FDECEC", edgecolor=RED,
+         fontsize=5.9, weight="bold", lw=.95)
+    _box(ax, 0.114, 0.255, 0.068, 0.122, "db.sql\n(ER: .75)", facecolor="white", edgecolor=ORANGE, fontsize=5.8)
+    _box(ax, 0.208, 0.255, 0.138, 0.122, "app.weblogic\n(cross-host SR/DR)", facecolor="#FFF2E8",
+         edgecolor=ORANGE, fontsize=5.8, weight="bold")
+    _arrow(ax, (0.088, 0.316), (0.114, 0.316), color=ORANGE, lw=.95)
+    _arrow(ax, (0.182, 0.316), (0.208, 0.316), color=ORANGE, lw=.95)
+    ax.text(0.018, 0.118,
+            "Same CVE: admin.os (#7, $\\Delta R=0.0872$, $\\Delta R_{\\mathrm{net}}=0$)\n"
+            "vs. db.os (#3, $\\Delta R=0.1781$, cuts App$\\to$DB & DB$\\to$App)",
+            fontsize=5.45, color=BLACK, linespacing=1.25)
 
     # --- Panel (b): Live ES Explanation Card for db.os:CVE-2023-36028 ---
     d_dir, d_ind, d_net = card["direct"], card["indirect"], card["network"]
     total = card["total"]
-    ax.text(0.385, 0.840,
+    ax.text(0.385, 0.842,
             f"Action: db.os:CVE-2023-36028 (#{db_row['rank']}/55; admin #{adm_row['rank']})",
-            fontsize=5.6, weight="bold", color=BLACK)
-    ax.text(0.386, 0.775,
+            fontsize=5.65, weight="bold", color=BLACK)
+    ax.text(0.386, 0.780,
             f"$R_{{\\mathrm{{sys}}}}(\\emptyset)={card['system_before']:.4f} \\rightarrow "
             f"R_{{\\mathrm{{sys}}}}(\\mathcal{{P}})={card['system_after']:.4f}$   "
             f"($\\Delta R={total:.4f}$)",
-            fontsize=6.2, color=BLACK)
+            fontsize=6.15, color=BLACK)
 
-    # Horizontal stacked bar inside [0.388, 0.692] x [0.61, 0.69]
-    bx, by, bw, bh = 0.388, 0.615, 0.302, 0.082
+    # Horizontal stacked bar inside [0.388, 0.692] x [0.62, 0.70]
+    bx, by, bw, bh = 0.388, 0.622, 0.302, 0.080
     w_dir = bw * (d_dir / total)
     w_ind = bw * (d_ind / total)
     w_net = bw * (d_net / total)
@@ -151,17 +165,17 @@ def _architecture(walks, root):
     ax.add_patch(plt.Rectangle((bx + w_dir, by), w_ind, bh, facecolor=ORANGE, edgecolor="white", lw=.5))
     ax.add_patch(plt.Rectangle((bx + w_dir + w_ind, by), w_net, bh, facecolor=TEAL, edgecolor="white", lw=.5))
     ax.text(bx + w_dir / 2, by + bh / 2, f"Direct\n{d_dir:.4f}", ha="center", va="center",
-            fontsize=5.7, color="white", weight="bold")
-    ax.text(bx + w_dir + w_ind / 2, by + bh + 0.032, f"Cascade {d_ind:.4f}", ha="center", va="center",
-            fontsize=5.6, color=ORANGE, weight="bold")
+            fontsize=5.65, color="white", weight="bold")
+    ax.text(bx + w_dir + w_ind / 2, by + bh + 0.031, f"Cascade {d_ind:.4f}", ha="center", va="center",
+            fontsize=5.55, color=ORANGE, weight="bold")
     ax.text(bx + w_dir + w_ind + w_net / 2, by + bh / 2, f"Network\n{d_net:.4f}", ha="center", va="center",
-            fontsize=5.7, color="white", weight="bold")
+            fontsize=5.65, color="white", weight="bold")
 
     top_cut = card["cut_witnesses"][0]
     top_dep = card["dependency_witnesses"][0]
     route_txt = "->".join(top_cut["path"])
     dep_txt = "->".join(top_dep["path"])
-    _box(ax, 0.386, 0.10, 0.308, 0.44,
+    _box(ax, 0.386, 0.115, 0.308, 0.445,
          f"Network witness (edge app->db):\n"
          f"  Route: {route_txt}\n"
          f"  Route prob: {top_cut['probability_before']:.3f} -> {top_cut['same_path_probability_after']:.3f}; "
@@ -169,7 +183,7 @@ def _architecture(walks, root):
          f"Cross-host cascade witness ($Q={top_dep['attenuation']:.3f}$):\n"
          f"  Path: {dep_txt} (+{top_dep['contribution']:.4f})\n"
          f"4-level closure residual: $< 10^{{-15}}$",
-         facecolor="white", edgecolor="#CFD6DC", fontsize=5.65, lw=.65)
+         facecolor="white", edgecolor="#CFD6DC", fontsize=5.55, lw=.65, pad=.018)
 
     # --- Panel (c): Route-Skipping Certificate & Guarded Optimizer ---
     _box(ax, 0.734, 0.67, 0.246, 0.19,

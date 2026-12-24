@@ -163,15 +163,17 @@ def _exact_weighted_betweenness(digraph, weight="distance"):
     if node_count <= 2:
         return betweenness
     scale = 1.0 / ((node_count - 1) * (node_count - 2))
+    order = {node: index for index, node in enumerate(digraph)}
     for members in nx.weakly_connected_components(digraph):
         # A directed path needs an interior node, so one or two nodes carry no betweenness.
         if len(members) <= 2:
             continue
         component = nx.DiGraph()
-        component.add_nodes_from(node for node in digraph if node in members)
+        component.add_nodes_from(sorted(members, key=order.__getitem__))
         for node in component:
             for neighbor, attributes in digraph[node].items():
-                component.add_edge(node, neighbor, **attributes)
+                if neighbor in members:
+                    component.add_edge(node, neighbor, **attributes)
         pair_counts = nx.betweenness_centrality(component, weight=weight, normalized=False)
         for node, pair_count in pair_counts.items():
             betweenness[node] = pair_count * scale
