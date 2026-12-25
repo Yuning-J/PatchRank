@@ -7,7 +7,7 @@ import random
 STAMP = "2024-08-08"
 
 
-ARCHITECTURES = ("isolated", "shared_spof", "shared_redundant")
+ARCHITECTURES = ("isolated", "shared_spof", "shared_transitive", "shared_redundant", "shared_spof_dos")
 
 
 def _annotate(signal, dos=False):
@@ -72,6 +72,9 @@ def generate(size, seed, kind="enterprise", dense_mesh=False, architecture="isol
             _annotate(dict(common, cve="SYN-provider-RCE", epss=.18, exploitability=2.2,
                            impact=5.9, cvss=8.1)),
         ]
+        if architecture == "shared_spof_dos":
+            providers[-1] = _annotate(dict(common, cve="SYN-provider-DoS-C", epss=.18,
+                                           exploitability=2.2, impact=3.6, cvss=7.5), dos=True)
     roles = ("public proxy", "VPN gateway", "identity relay", "application", "database",
              "backup", "service workstation", "industrial historian", "HMI", "controller")
     zones = ("DMZ", "DMZ", "Internal", "Internal", "Core", "Core", "Internal",
@@ -163,10 +166,20 @@ def generate(size, seed, kind="enterprise", dense_mesh=False, architecture="isol
     # choices independent of the inventory and communication RNG.
     if architecture != "isolated" and shared_fanout:
         redundant = architecture == "shared_redundant"
-        first = 4 if redundant else 1
-        sources = tuple(f"a{p * width + 6:04}.service" for p in range(first) if p * width + 6 < size)
+        transitive = architecture == "shared_transitive"
+        num_pods = (size + width - 1) // width
+        pool = [f"a{p * width + 6:04}.service" for p in range(4) if p * width + 6 < size]
+        if transitive and len(pool) < 2:
+            return raw
+        reserved = 4 if redundant else 2 if transitive else 1
+        # Match consumers first. Only larger fan-outs use spare provider pods.
+        consumer_order = list(range(4, num_pods)) + list(range(reserved, min(4, num_pods)))
+        sources = pool if redundant else [pool[reserved - 1]]
+        if transitive:
+            raw["dependencies"].append(dict(dependent=pool[1], prerequisite=pool[0],
+                                            rules=["ER"], mitigation=.95))
         dep_rng = random.Random(seed + 900_007)
-        for pod in range(first, min(first + shared_fanout, (size + width - 1) // width)):
+        for pod in consumer_order[:shared_fanout]:
             for pos in dep_rng.sample((3, 4, 7), 3):
                 index = pod * width + pos
                 if index >= size:

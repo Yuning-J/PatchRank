@@ -7,15 +7,15 @@ import unittest
 import numpy as np
 
 from data.scenarios.synthetic_generator import generate
-from experiments import architecture, faithfulness, noise, replay_attribution, replay_attribution, scalability, threat_regime
+from experiments import architecture, faithfulness, noise, replay_attribution, scalability, threat_regime
 from experiments.evaluation import ABLATIONS, aggregate, sensitivity_settings, worker
 from experiments.policies import _ep_ss_topology
 from experiments.simulation import Simulator
 from experiments.statistics import (TrialBootstrap, cluster_draws, cluster_mean, curve_record,
                                     paired_difference)
 from experiments.walkthrough import np_factorial, walkthrough
-from vulrg import RiskModel, load_scenario
-from vulrg.scenario import scenario_from_dict
+from vulrg import RiskModel, actions_for, load_scenario
+from vulrg.scenario import is_pure_dos_vector, scenario_from_dict
 
 DATA = Path(__file__).resolve().parents[1] / "data/scenarios"
 
@@ -149,6 +149,17 @@ class ExperimentTests(unittest.TestCase):
                 observed = noise.perturb(raw, kind, rate, 15)
                 self.assertNotEqual(observed, true)
                 self.assertEqual(observed.entries, true.entries)
+                if kind == "foothold_flips":
+                    self.assertEqual(replace(observed, vulnerabilities=true.vulnerabilities), true)
+                    eligible = {k for k, v in true.vulnerabilities.items()
+                                if v.av in ("N", "A") and not is_pure_dos_vector(v.cvss_vector)}
+                    changed = {k for k, v in observed.vulnerabilities.items() if v != true.vulnerabilities[k]}
+                    self.assertLessEqual(changed, eligible)
+                    self.assertEqual(len(changed), round(rate * len(eligible)))
+                    for key in changed:
+                        v = true.vulnerabilities[key]
+                        self.assertEqual(observed.vulnerabilities[key], replace(v, foothold=not v.foothold))
+                    continue
                 self.assertEqual(observed.vulnerabilities, true.vulnerabilities)
                 for old, new in ((true.links, observed.links), (true.dependencies, observed.dependencies)):
                     if kind == "missing_edges":
@@ -159,6 +170,35 @@ class ExperimentTests(unittest.TestCase):
                         self.assertTrue(all(.05 * a.mitigation <= b.mitigation <= a.mitigation
                                             for a, b in zip(old, new, strict=True)))
         self.assertEqual(raw, generate(120, 13100))
+
+    def test_full_flip_inverts_both_labels_but_excludes_pure_dos(self):
+        raw = json.loads((DATA / "es_enterprise.json").read_text())
+        observed = noise.perturb(raw, "foothold_flips", 1., 42)
+        flags = {v.id: v.foothold for v in observed.vulnerabilities.values()}
+        self.assertFalse(flags["dns.bind:CVE-2020-8625"])
+        self.assertTrue(flags["db.sql:CVE-2023-38169"])
+        self.assertFalse(flags["dns.os:CVE-2023-44487"])
+
+    def test_es_foothold_audit_and_paired_regret(self):
+        rows = noise.es_advisory_sensitivity(DATA, trials=512, draws=30)
+        audit = {r["id"]: r for r in rows if r["statistic"] == "single_finding"}
+        es = load_scenario(DATA / "es_enterprise.json")
+        self.assertEqual(set(audit), {v.id for v in es.vulnerabilities.values()
+                                      if v.foothold and v.av in ("N", "A")})
+        dns = audit["dns.bind:CVE-2020-8625"]
+        self.assertEqual((dns["rank_before"], dns["rank_after"], dns["rank_drop"]), (1, 35, 34))
+        self.assertAlmostEqual(dns["delta_before"], .7674, places=4)
+        self.assertAlmostEqual(dns["delta_after"], .0577, places=4)
+        self.assertAlmostEqual(dns["delta_before"] - dns["delta_after"], dns["network_before"])
+        cells = {(r["prior"], r["truth"], r["planner"], r["endpoint"]): r
+                 for r in rows if r["statistic"] == "aurc"}
+        self.assertEqual(len(cells), 16)
+        for (prior, truth, planner, endpoint), r in cells.items():
+            match = "assumed_rce_fh1" if truth == "truth_rce" else "dos_only_fh0"
+            self.assertEqual(r["valid_draws"], 30)
+            self.assertAlmostEqual(r["regret"], r["mean"] - cells[prior, truth, match, endpoint]["mean"])
+            if planner == match:
+                self.assertEqual((r["regret_lower_95"], r["regret_upper_95"]), (0., 0.))
 
     def test_pinned_attribution_and_shift_share(self):
         payload = replay_attribution.OUTPUT.read_bytes()
@@ -245,7 +285,7 @@ class ExperimentTests(unittest.TestCase):
 
     def test_noise_evaluation_preserves_baselines(self):
         curves = noise.evaluate(generate(10, 772), 31, 512, 12)
-        self.assertEqual(len(noise.aggregate([curves], 12)), 4 * 4 * 4 * 2)
+        self.assertEqual(len(noise.aggregate([curves], 12)), len(noise.KINDS) * 4 * 4 * 2)
         for (kind, rate, policy), curve in curves.items():
             baseline = curves[noise.KINDS[0], 0., policy]
             np.testing.assert_array_equal(curve["raw"][0], baseline["raw"][0])
@@ -296,12 +336,19 @@ class ControlledOutageTests(unittest.TestCase):
         records = []
         for offset in (.1, .2, .3):
             curves = {}
-            for policy, value in ((architecture.FULL, offset), (architecture.NO_DEP, offset + .125)):
+            for policy, value in ((architecture.FULL, offset), (architecture.NO_DEP, offset + .125),
+                                  (architecture.DIRECT_1HOP, offset + .25), (architecture.ORACLE, offset - .05)):
                 curves["shared_spof", 8, policy] = dict(aurc=np.full(2, value),
                                                       aurc_draws=np.full((2, 30), value))
             records.append(("instance", "Pure-EPSS", curves))
         tables = architecture.aggregate(records, 30)
         paired = [r for r in tables["e7_fanout"] if r["statistic"] == "full_minus_no_dep"]
+        self.assertEqual(len(tables["e7_contrasts"]), 6)
+        for row in tables["e7_contrasts"]:
+            expected = {"full_minus_no_dep": -.125, "full_minus_direct_1hop": -.25,
+                        "full_minus_oracle": .05}[row["statistic"]]
+            for stat in ("mean", "lower_95", "upper_95"):
+                self.assertAlmostEqual(row[stat], expected)
         self.assertEqual(len(paired), 2)
         for row in paired:
             self.assertEqual(row["systems"], 3)
@@ -311,20 +358,51 @@ class ControlledOutageTests(unittest.TestCase):
     def test_controlled_inventory_and_dependency_fanout(self):
         base = generate(120, 13100)
         providers = tuple(f"a{index:04}.service" for index in (6, 16, 26, 36))
-        for architecture in ("isolated", "shared_spof", "shared_redundant"):
-            for fanout in (0, 1, 2, 4, 8, 11):
-                raw = generate(120, 13100, architecture=architecture, shared_fanout=fanout)
-                self.assertEqual(raw | {"dependencies": base["dependencies"]}, base)
-                scenario = scenario_from_dict(raw)
-                extra = set(scenario.dependencies) - set(scenario_from_dict(base).dependencies)
-                replicas = {"isolated": 0, "shared_spof": 1, "shared_redundant": 4}[architecture]
-                self.assertEqual(len(extra), 3 * replicas * min(fanout, 12 - replicas))
-                for edge in extra:
-                    self.assertEqual(edge.redundancy_group, f"rg-{edge.dependent}" if replicas == 4 else None)
-                    self.assertIn(edge.prerequisite, providers[:replicas])
-                    self.assertIn(int(edge.dependent[1:5]) // 10, range(replicas, replicas + fanout))
-                    self.assertIn(edge.dependent[-9:], ("3.service", "4.service", "7.service"))
-                    self.assertEqual((edge.rules, edge.mitigation), (("SR", "DR"), .9))
+        for fanout in architecture.FANOUTS:
+            order = list(range(4, 12)) + [1, 2, 3]
+            reference = generate(120, 13100, architecture="shared_spof", shared_fanout=fanout)
+            reference_edges = reference["dependencies"][len(base["dependencies"]):]
+            self.assertEqual(generate(120, 13100, shared_fanout=fanout), base)
+            for name in ("shared_spof", "shared_transitive", "shared_redundant", "shared_spof_dos"):
+                raw = generate(120, 13100, architecture=name, shared_fanout=fanout)
+                scenario_from_dict(raw)
+                if name == "shared_spof_dos":
+                    changed = [(a, b) for a, b in zip(base["vulnerabilities"], raw["vulnerabilities"],
+                                                       strict=True) if a != b]
+                    self.assertEqual([a["component"] for a, b in changed], list(providers))
+                    for old, new in changed:
+                        self.assertEqual(old["cve"], "SYN-provider-RCE")
+                        self.assertEqual(new["cve"], "SYN-provider-DoS-C")
+                        self.assertEqual(new["component"], old["component"])
+                        self.assertTrue(is_pure_dos_vector(new["cvss_vector"]))
+                        self.assertFalse(new["foothold"])
+                    self.assertEqual(raw | {"vulnerabilities": base["vulnerabilities"]}, reference)
+                else:
+                    self.assertEqual(raw | {"dependencies": base["dependencies"]}, base)
+                extra = raw["dependencies"][len(base["dependencies"]):]
+                sources = providers[:1]
+                pods = order
+                if name == "shared_transitive" and fanout:
+                    self.assertEqual(extra[0], dict(dependent=providers[1], prerequisite=providers[0],
+                                                    rules=["ER"], mitigation=.95))
+                    extra, sources, pods = extra[1:], providers[1:2], order[:8] + [2, 3]
+                if name == "shared_redundant":
+                    sources, pods = providers, order[:8]
+                targets = [d["dependent"] for d in extra[::len(sources)]]
+                self.assertEqual(set(targets), {f"a{p*10+i:04}.service" for p in pods[:fanout]
+                                                for i in (3, 4, 7)})
+                if fanout <= 8:
+                    self.assertEqual(targets, [d["dependent"] for d in reference_edges])
+                expected = [dict(dependent=t, prerequisite=s, rules=["SR", "DR"], mitigation=.90)
+                            for t in targets for s in sources]
+                if len(sources) == 4:
+                    for edge in expected:
+                        edge["redundancy_group"] = "rg-" + edge["dependent"]
+                self.assertEqual(extra, expected)
+
+    def test_provider_signals_and_proxy_scope(self):
+        base = generate(120, 13100)
+        providers = tuple(f"a{index:04}.service" for index in (6, 16, 26, 36))
         for provider in providers:
             signals = [v for v in base["vulnerabilities"] if v["component"] == provider]
             self.assertEqual([(v["cve"], v["epss"], v["exploitability"], v["foothold"]) for v in signals],
@@ -343,6 +421,54 @@ class ControlledOutageTests(unittest.TestCase):
         for link in base["network"]:
             if link["source"] != "EXT":
                 self.assertEqual(link["source"][:4], link["target"][:4])
+
+    def test_dos_inventory_allows_only_the_four_provider_substitutions(self):
+        base = scenario_from_dict(generate(120, 13100))
+        control = scenario_from_dict(generate(120, 13100, architecture="shared_spof_dos"))
+        def validate(scenario):
+            architecture._validate_inventory(base, scenario, "shared_spof_dos", 8)
+
+        validate(control)
+        ordinary = next(v for v in base.vulnerabilities.values() if v.component == "a0043.service")
+        provider = control.vulnerabilities["a0016.service:SYN-provider-DoS-C"]
+        for finding in (ordinary, provider):
+            changed = control.vulnerabilities | {finding.id: replace(finding, epss=.99)}
+            with self.subTest(finding=finding.id), self.assertRaises(ValueError):
+                validate(replace(control, vulnerabilities=changed))
+        partial = control.vulnerabilities.copy()
+        del partial[provider.id]
+        old_id = "a0016.service:SYN-provider-RCE"
+        partial[old_id] = base.vulnerabilities[old_id]
+        with self.assertRaises(ValueError):
+            validate(replace(control, vulnerabilities=partial))
+
+    def test_dos_control_removes_provider_foothold_from_bundles(self):
+        for name, foothold in (("shared_spof", True), ("shared_spof_dos", False)):
+            scenario = scenario_from_dict(generate(120, 13100, architecture=name))
+            model = RiskModel(scenario)
+            actions = actions_for(scenario, "bundle")
+            provider = next(a for a in actions if a.id == "a0006.service")
+            self.assertEqual(len(provider.instances), 3)
+            self.assertEqual(bool(provider.instances.intersection(model.exploit_values)), foothold)
+            drawn = next(k for k in provider.instances if k.endswith(("RCE", "DoS-C")))
+            sim = self.controlled_simulator(scenario, [drawn])
+            sim.critical[:] = True
+            compromised, loss = sim.outcome(())
+            self.assertEqual(bool(np.any(compromised)), foothold)
+            self.assertTrue(np.all(loss > 0))
+            np.testing.assert_array_equal(sim.outcome(provider.instances), 0)
+
+    def test_one_hop_stops_at_transitive_broker(self):
+        scenario = scenario_from_dict(generate(120, 13100, architecture="shared_transitive"))
+        root = "a0006.service:SYN-provider-DoS-A"
+        direct = RiskModel(scenario, architecture.SETTINGS[architecture.DIRECT_1HOP])
+        full = RiskModel(scenario, architecture.SETTINGS[architecture.FULL])
+        paths = {path for path, _, _ in direct.risks[root].downstream}
+        self.assertIn(("a0006.service", "a0016.service"), paths)
+        self.assertTrue(all(len(path) == 2 for path in paths))
+        full_paths = {path for path, _, _ in full.risks[root].downstream}
+        self.assertIn(("a0006.service", "a0016.service", "a0043.service"), full_paths)
+        self.assertGreater(full.risks[root].indirect, direct.risks[root].indirect)
 
     def test_redundancy_requires_all_providers_and_live_edges(self):
         raw = generate(50, 7, architecture="shared_redundant", shared_fanout=1)

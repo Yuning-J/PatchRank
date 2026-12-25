@@ -1,5 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
+import hashlib
+import json
 from itertools import combinations, islice, pairwise
 import math
 from pathlib import Path
@@ -732,6 +734,12 @@ class GuardedOptimizerTests(unittest.TestCase):
 
 
 class SchemaTests(unittest.TestCase):
+    def test_frozen_isolated_enterprise_inventory(self):
+        raw = generate(120, 13100)
+        self.assertEqual(raw, generate(120, 13100, architecture="isolated", shared_fanout=0))
+        self.assertEqual(hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest(),
+                         "4f21d98abb94da9e08a7320fe143c81be186fbc17adb335dc28611cbd9ab96c3")
+
     def test_inventory_counts_and_factual_corrections(self):
         for file, count in (("es_enterprise.json", (9, 24, 55, 50)),
                             ("s1_openplc.json", (1, 5, 5, 5)), ("s2_network_np.json", (6, 13, 11, 11)),

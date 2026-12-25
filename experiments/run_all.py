@@ -124,6 +124,7 @@ def benchmark(directory, workers, quick):
     summary["e1_threat_regime"] = [
         row for scenario in ("ES", "Enterprise-120")
         for row in threat_regime.aggregate([r["threat"] for r in records if r["name"] == scenario], draws)]
+    summary["e6_foothold_advisory"] = noise.es_advisory_sensitivity(SCENARIOS, trials, draws)
     summary["e6_noise"] = noise.aggregate([r["noise"] for r in records if "noise" in r], draws)
     for name, rows in summary.items():
         table(directory, name, rows)

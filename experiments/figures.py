@@ -34,7 +34,7 @@ ABLATION_HEIGHT = 2.04
 SENSITIVITY_HEIGHT = 2.25
 SCALABILITY_HEIGHT = 1.78
 REGIME_NOISE_HEIGHT = 1.88
-E7_HEIGHT = 1.82
+E7_HEIGHT = 1.98
 
 # Okabe-Ito colorblind-safe hues.
 BLUE = "#0072B2"
@@ -294,7 +294,7 @@ def _draw_propagation_graph(panel, ranks, cascade):
     db, admin = ranks["db.os:CVE-2023-36028"], ranks["admin.os:CVE-2023-36028"]
     _box(panel, 5.5, 4., 180., 45., "white", PANEL_EDGE, linewidth=.6)
     _label(panel, 10., 43., "Same asset", color=CRIMSON, weight="bold")
-    _label(panel, 56., 43., f"#{bind['rank']} dns.bind RCE  vs.  #{dos['rank']} dns.os DoS")
+    _label(panel, 56., 43., f"#{bind['rank']} BIND FH=1  vs.  #{dos['rank']} dns.os DoS")
     _label(panel, 10., 33.5, f"{dos['cve']} (DoS)     ΔR net = {dos['delta_network']:g}", color=SLATE)
     panel.plot([10., 181.], [26.5, 26.5], color=PANEL_EDGE, linewidth=.6)
     _label(panel, 10., 21., "Same CVE", color=BLUE, weight="bold")
@@ -319,7 +319,7 @@ def _draw_channel_bar(panel, card):
         left += width
 
 
-def _draw_explanation_card(panel, card, card_row, ranked_instances, cascade):
+def _draw_explanation_card(panel, card, card_row, ranked_instances, cascade, audit):
     _box(panel, 5.5, 125.0, 174.0, 23.5, CARD_HEADER, "none", linewidth=0, radius=2.4)
     _label(panel, 10.0, 142.2, f"Action: {card['action']}", size=DIAGRAM_HEADING_SIZE,
            color="white", weight="bold")
@@ -348,8 +348,9 @@ def _draw_explanation_card(panel, card, card_row, ranked_instances, cascade):
     _label(panel, 11.5, 24.1, f"{_signed(cascade['contribution'], 4)} scaled reduction")
 
     _box(panel, 5.5, 3.5, 174.0, 10.0, SLATE_TINT, PANEL_EDGE, linewidth=.6, radius=2.0)
-    _label(panel, 92.5, 8.4, r"Exact 4-level & 3-channel closure residual: $< 10^{-15}$",
-           color=SLATE, ha="center")
+    _label(panel, 92.5, 8.4, f"FH = 0:  #{audit['rank_before']} → #{audit['rank_after']}    "
+           f"ΔR = {audit['delta_after']:.4f}    ΔR net = 0", color=CRIMSON, weight="bold",
+           size=6.35, ha="center")
 
 
 def _draw_engine_stages(panel):
@@ -384,7 +385,7 @@ def _draw_engine_stages(panel):
         card_top = card_bottom - connector_length
 
 
-def _architecture(walks, root):
+def _architecture(walks, advisory, root):
     es = walks["ES"]
     ranked_instances = len(es["instance_ranking"])
     ranking_by_id = {row["id"]: row for row in es["instance_ranking"]}
@@ -397,14 +398,15 @@ def _architecture(walks, root):
     _draw_communication_graph(system_view)
     _draw_propagation_graph(system_view, ranking_by_id, cascade)
     explanation_card = _diagram_panel(fig, 194.5, 185.0, "(b) Counterfactual Explanation Card")
-    _draw_explanation_card(explanation_card, card, ranking_by_id[CARD_ACTION], ranked_instances, cascade)
+    audit = next(r for r in advisory if r["statistic"] == "single_finding" and r["id"] == CARD_ACTION)
+    _draw_explanation_card(explanation_card, card, ranking_by_id[CARD_ACTION], ranked_instances, cascade, audit)
     engine = _diagram_panel(fig, 381.5, 132.5, "(c) Exact Incremental &\nGuarded Engine")
     _draw_engine_stages(engine)
     _save(fig, root, "fig_architecture",
           "VulRG dual-graph architecture, explanation card, and incremental optimizer")
 
 
-# --- Fig. 2: budget curves --------------------------------------------------------
+# --- Fig. 3: budget curves --------------------------------------------------------
 
 def _curve_handle(policy, style):
     return Line2D([0], [0], color=style.color, linestyle=style.linestyle,
@@ -493,7 +495,7 @@ def _aurc(curve_rows, root):
     _save(fig, root, "fig_aurc_curves", "Critical compromise and interruption across patch budgets")
 
 
-# --- Fig. 3: NP factorial effects and patch decompositions -------------------------
+# --- Fig. 4: NP factorial effects and patch decompositions -------------------------
 
 def _np(factorial, walks, root):
     fig = _new_figure(NP_HEIGHT)
@@ -565,7 +567,7 @@ def _np(factorial, walks, root):
     _save(fig, root, "fig_np_explainability", "NP factorial contrasts and patch risk decomposition")
 
 
-# --- Fig. 4: ablations and prior pairing --------------------------------------------
+# --- Fig. 5: ablations and prior pairing --------------------------------------------
 
 def _draw_ablation_forest(ax, ablations):
     """Loss-AURC change of each ablation against the full model, largest first."""
@@ -664,7 +666,7 @@ def _ablation(ablations, priors, root):
     _save(fig, root, "fig_ablation_priors", "Dual-graph ablation and node priors on Enterprise-120")
 
 
-# --- Fig. 5: parameter sensitivity ----------------------------------------------------
+# --- Fig. 6: parameter sensitivity ----------------------------------------------------
 
 def _plot_interval_series(ax, x_values, settings, metric, color, marker, ribbon_alpha=.14):
     means, lower_bounds, upper_bounds = [], [], []
@@ -745,7 +747,7 @@ def _sensitivity(sensitivity_rows, root):
     _save(fig, root, "fig_sensitivity", "Parameter sensitivity of rankings and simulated risk")
 
 
-# --- Fig. 6: scalability ------------------------------------------------------------
+# --- Fig. 7: scalability ------------------------------------------------------------
 
 def _format_seconds(seconds):
     return f"{seconds:.1f} s" if seconds >= 10 else f"{seconds:.2f} s"
@@ -816,7 +818,7 @@ def _scaling(measurements, root):
     _save(fig, root, "fig_scalability", "Full and incremental ranking time")
 
 
-# --- Fig. 7: threat regime and inventory noise ----------------------------------------
+# --- Fig. 8: threat regime and inventory noise ----------------------------------------
 
 def _side_legend(ax, handles, title, top):
     """Titled legend in the column to the right of ``ax``, clear of every curve."""
@@ -876,6 +878,7 @@ def _draw_noise_robustness(ax, noise_rows):
 
     noise_rates = (0.0, 0.10, 0.20, 0.30)
     noise_series = (("missing_edges", VERMILION, "^", DASHED, "Missing edges"),
+                    ("foothold_flips", CRIMSON, "v", DOTTED, "Foothold flips"),
                     ("combined", PURPLE, "D", "-", "Combined noise"),
                     ("spurious_edges", BLUE, "s", "-", "Spurious edges"),
                     ("mitigation_jitter", TEAL, "o", "-", "Mitigation jitter"))
@@ -899,12 +902,12 @@ def _draw_noise_robustness(ax, noise_rows):
                    linewidth=1.15, zorder=2)
         reference_handles.append(Line2D([0], [0], color=color, linestyle=linestyle,
                                         linewidth=1.15, label=label))
-    _side_legend(ax, reference_handles, "Graph-free", .36)
+    _side_legend(ax, reference_handles, "Graph-free", .235)
     ax.set_xticks(noise_rates)
     ax.set_xlim(-.02, .32)
     ax.margins(y=.12)
     ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-    ax.set_xlabel("Dual-graph perturbation rate $p$")
+    ax.set_xlabel("Input perturbation rate $p$")
     ax.set_ylabel("Business loss AURC", labelpad=2)
 
 
@@ -917,48 +920,51 @@ def _regime_and_noise(regime_rows, noise_rows, root):
     _draw_threat_regime(regime_ax, regime_rows)
     _draw_noise_robustness(noise_ax, noise_rows)
     _panel_title(fig, regime_ax, "(a) Assumed-breach alignment (ES)", 3.0)
-    _panel_title(fig, noise_ax, "(b) Dual-graph noise robustness (Enterprise-120)", 254.0)
+    _panel_title(fig, noise_ax, "(b) Link and foothold errors (Enterprise-120)", 254.0)
     _save(fig, root, "fig_regime_noise", "Threat-regime alignment and inventory noise robustness")
 
 
-def _e7_architecture(arch_rows, fanout_rows, root):
+# Fig. 2: matched architectures, fan-out and package coverage
+
+def _e7_architecture(arch_rows, fanout_rows, contrasts, root):
     fig = _new_figure(E7_HEIGHT)
-    architecture = _add_axes(fig, 34, 36, 212, 74)
-    sweep = _add_axes(fig, 297, 36, 210, 74)
-    for ax in (architecture, sweep):
+    design = _add_axes(fig, 30, 42, 157, 81)
+    sweep = _add_axes(fig, 222, 42, 126, 81)
+    packages = _add_axes(fig, 383, 42, 126, 81)
+    for ax, title, left in (
+            (design, "(a) Matched 24-consumer architectures", 3),
+            (sweep, "(b) Shared fan-out dose-response", 199),
+            (packages, "(c) Granularity & RCE piggybacking", 359)):
         _style_axes(ax)
-    _panel_title(fig, architecture, "(a) Controlled 3-architecture comparison (Enterprise-120)", 2, 6.7)
-    _panel_title(fig, sweep, "(b) Shared-service fan-out dose-response (Full minus No-DepGraph)", 235, 6.7)
-    policies = (
-        ("Prior-Only", "Prior-Only", SLATE, "s"),
-        ("Attack-Only (lambda=1, No-DepGraph)", "Attack-Only", AMBER, "^"),
-        ("Network+BizCrit (No-DepGraph)", "No-DepGraph", VERMILION, "D"),
-        ("Full-VulRG", "Full-VulRG", BLUE, "o"),
-        ("Full-VulRG (r_D=0.25)", r"Full-VulRG ($\gamma_{\rm red}=0.25$)", TEAL, "P"),
-    )
+        _panel_title(fig, ax, title, left, 7)
+        ax.tick_params(labelsize=6.5, pad=2)
     rows = {(r["architecture"], r["policy"]): r for r in arch_rows
-            if r["mode"] == "instance" and r["endpoint"] == "business_loss"
-            and r["statistic"] == "aurc" and r["prior"] == "Pure-EPSS"}
+            if r["mode"] == "instance" and r["endpoint"] == "business_loss" and r["prior"] == "Pure-EPSS"}
+    names = ("isolated", "shared_spof", "shared_transitive", "shared_redundant")
+    policies = (("Network+BizCrit (No-DepGraph)", "No-DepGraph", SLATE, "s"),
+                ("Direct-Consumer (1-Hop)", "Direct-1Hop", VERMILION, "^"),
+                ("Full-VulRG", "Full-VulRG", BLUE, "o"), ("Oracle-Index", "Oracle-Index", TEAL, "D"))
+
+    def points(ax, x, records, scale, color, marker, label):
+        y, low, high = (np.array([r[k] * scale for r in records]) for k in ("mean", "lower_95", "upper_95"))
+        ax.errorbar(x, y, yerr=[y - low, high - y], color=color, fmt=marker, capsize=1.5,
+                    ms=3.4, lw=.85, label=label)
+
     for i, (key, label, color, marker) in enumerate(policies):
-        for j, arch in enumerate(("isolated", "shared_spof", "shared_redundant")):
-            if i == 4 and j != 2:
-                continue
-            row = rows[arch, key]
-            y = row["mean"]
-            architecture.errorbar(j + (i - (2 if j == 2 else 1.5)) * .15, y,
-                                  yerr=[[y - row["lower_95"]], [row["upper_95"] - y]],
-                                  fmt=marker, color=color, ms=3.6, lw=1, capsize=2)
-    architecture.set_xticks(range(3), ["Isolated", "Shared-SPOF (F=8)", "Shared-Redundant (F=8)"],
-                            fontsize=6.2)
-    architecture.set_xlim(-.39, 2.53)
-    architecture.set_ylabel("Business loss AURC", fontsize=6.8, labelpad=1)
-    handles = [Line2D([], [], color=color, marker=marker, ls="", ms=4, label=label)
-               for _, label, color, marker in policies]
-    architecture.legend(handles=handles, frameon=False, ncol=3, loc="upper center",
-                        bbox_to_anchor=(.46, -.16), columnspacing=1, handletextpad=.2,
-                        handlelength=1, fontsize=6.5, labelspacing=.35)
-    sweep.axhline(0, color=SLATE, linestyle=DASHED, lw=.85)
-    for prior, marker, color, style in (("Pure-EPSS", "o", BLUE, "-"), ("VulRG-EL", "^", VERMILION, "--")):
+        points(design, np.arange(4) + (i - 1.5) * .19, [rows[a, key] for a in names], 1, color, marker, label)
+    design.set_xticks(range(4), ("Isolated", "1-Hop\nSPOF", "2-Hop\nTransitive", "4-Replica\nHA"))
+    design.set_ylabel("Loss AURC", fontsize=7, labelpad=1)
+    design.legend(frameon=False, ncol=2, loc="upper center", bbox_to_anchor=(.5, -.225),
+                  columnspacing=1, handletextpad=.3, handlelength=1, fontsize=6.5, labelspacing=.25)
+    for ax in (sweep, packages):
+        ax.axhline(0, color=SLATE, linestyle=DASHED, lw=.85)
+        ax.set_ylabel("Loss difference (pp)", fontsize=7, labelpad=1)
+        ax.set_ylim(-8.3, .6)
+        ax.set_yticks([-8, -6, -4, -2, 0])
+    pairs = {(r["mode"], r["architecture"], r["prior"]): r for r in contrasts
+             if r["statistic"] == "full_minus_no_dep" and r["endpoint"] == "business_loss"}
+    for prior, marker, color, style, offset in (("Pure-EPSS", "o", BLUE, "-", -.11),
+                                                ("VulRG-EL", "^", VERMILION, "--", .11)):
         paired = sorted((r for r in fanout_rows if r["mode"] == "instance"
                          and r["endpoint"] == "business_loss" and r["prior"] == prior
                          and r["statistic"] == "full_minus_no_dep"), key=itemgetter("shared_fanout"))
@@ -966,11 +972,17 @@ def _e7_architecture(arch_rows, fanout_rows, root):
         mean, low, high = ([r[key] * 100 for r in paired] for key in ("mean", "lower_95", "upper_95"))
         sweep.fill_between(x, low, high, color=color, alpha=.18, linewidth=0)
         sweep.plot(x, mean, marker=marker, color=color, ls=style, lw=1, ms=3.4, label=prior)
+        cases = (("instance", "shared_spof"), ("bundle", "shared_spof"), ("bundle", "shared_spof_dos"))
+        points(packages, np.arange(3) + offset, [pairs[m, a, prior] for m, a in cases],
+               100, color, marker, prior)
     sweep.set_xticks(x)
-    sweep.set_ylabel("Loss difference (pp)", fontsize=7, labelpad=2)
-    sweep.set_xlabel("Shared-service fan-out (consumer pods)", fontsize=7)
-    sweep.legend(frameon=False, loc="lower left")
-    _save(fig, root, "fig_e7_architecture", "Shared-service architecture and paired fan-out effects")
+    sweep.set_xlabel("Consumer pods", fontsize=7, labelpad=2)
+    packages.set_xlim(-.48, 2.48)
+    packages.set_xticks(range(3), ("Instance\nmixed", "Bundle\nmixed", "Bundle\nDoS only"))
+    for ax in (sweep, packages):
+        ax.legend(frameon=False, ncol=2, fontsize=6.5, loc="upper center", bbox_to_anchor=(.5, -.30),
+                  columnspacing=1, handlelength=1.6, handletextpad=.4)
+    _save(fig, root, "fig_e7_architecture", "Service sharing, dependency depth and upgrade granularity")
 
 
 def render_all(results, root):
@@ -985,9 +997,10 @@ def render_all(results, root):
                          "xtick.color": INK, "ytick.color": INK, "hatch.linewidth": .7,
                          "text.color": INK, "axes.labelcolor": INK}):
         if all((results / f"{name}.json").exists() for name in ("e7_architecture", "e7_fanout")):
-            _e7_architecture(_read(results, "e7_architecture"), _read(results, "e7_fanout"), root)
+            _e7_architecture(_read(results, "e7_architecture"), _read(results, "e7_fanout"),
+                             _read(results, "e7_contrasts"), root)
         walks = _read(results, "walkthrough")
-        _architecture(walks, root)
+        _architecture(walks, _read(results, "e6_foothold_advisory"), root)
         _aurc(_read(results, "e1_curves"), root)
         _ablation(_read(results, "e3_ablation"), _read(results, "e2_priors"), root)
         _np(_read(results, "np_factorial"), walks, root)
@@ -1001,6 +1014,6 @@ if __name__ == "__main__":
     project = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=project / "results")
-    parser.add_argument("--output", type=Path, default=None, help="Output directory for generated PDF figures")
+    parser.add_argument("--output", type=Path, default=None)
     options = parser.parse_args()
-    render_all(options.results, options.output)
+    render_all(options.results, options.output or (options.results / "figures"))

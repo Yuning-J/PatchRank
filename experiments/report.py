@@ -19,6 +19,16 @@ def _interval(row, scale=1):
     return f"{scale * row['mean']:.4f} [{scale * row[low_key]:.4f}, {scale * row[high_key]:.4f}]"
 
 
+def _architecture_rows(rows, label, scale=1):
+    values = {}
+    for row in rows:
+        key = row["mode"], row["prior"], row["architecture"], row[label]
+        values.setdefault(key, {})[row["endpoint"]] = _interval(row, scale)
+    for (mode, prior, name, policy), pair in values.items():
+        yield (f"| {mode} | {prior} | {name} | {policy} | {pair['critical_compromise']} "
+               f"| {pair['business_loss']} |")
+
+
 def write_report(root):
     run = _read(root, "manifest")
     walkthrough = _read(root, "walkthrough")
@@ -314,35 +324,58 @@ def write_report(root):
             "|---|---:|---|---:|---:|",
         ]
         n_idx = {(r["noise_kind"], r["noise_rate"], r["policy"], r["endpoint"]): r for r in e6_noise}
-        for kind in ("mitigation_jitter", "spurious_edges", "combined", "missing_edges"):
-            for rate in (0.0, 0.2, 0.3):
-                for pol in ("VulRG-Seq (EPSS)", "EPSS", "Two-tier (KEV-first)"):
-                    if (kind, rate, pol, "business_loss") in n_idx:
-                        comp = n_idx[kind, rate, pol, "critical_compromise"]
-                        loss = n_idx[kind, rate, pol, "business_loss"]
-                        lines.append(f"| {kind} | {rate:.2f} | {pol} | {_interval(comp)} | {_interval(loss)} |")
+        for (kind, rate, pol, endpoint), comp in n_idx.items():
+            if endpoint == "critical_compromise":
+                loss = n_idx[kind, rate, pol, "business_loss"]
+                lines.append(f"| {kind} | {rate:.2f} | {pol} | {_interval(comp)} | {_interval(loss)} |")
+    advisory = _read_optional(root, "e6_foothold_advisory")
+    if advisory:
+        audit = [r for r in advisory if r["statistic"] == "single_finding"]
+        dns = next(r for r in audit if r["id"] == "dns.bind:CVE-2020-8625")
+        lines += ["", "### ES advisory sensitivity", "",
+                  f"Of {len(audit)} single-finding changes, switching off foothold capability for "
+                  f"{dns['id']} moves the finding from rank {dns['rank_before']} to {dns['rank_after']} "
+                  f"and its index reduction from {dns['delta_before']:.4f} to {dns['delta_after']:.4f}.", "",
+                  "The DoS truth retains remote disruption and the original numeric scores. "
+                  "Regret is the paired AURC difference from the planner with the matching assumption. "
+                  "Negative values indicate lower simulated residual risk under the other assumption.", "",
+                  "| Prior | Planner | Truth | Endpoint | AURC [95% CI] | Regret (pp) [95% CI] |",
+                  "|---|---|---|---|---:|---:|"]
+        for row in advisory:
+            if row["statistic"] == "aurc":
+                regret = dict(mean=row["regret"], lower_95=row["regret_lower_95"],
+                              upper_95=row["regret_upper_95"])
+                lines.append(f"| {row['prior']} | {row['planner']} | {row['truth']} | {row['endpoint']} "
+                             f"| {_interval(row)} | {_interval(regret, 100)} |")
     architecture = _read_optional(root, "e7_architecture")
     if architecture:
         lines += ["", "## E7 — Shared services on Enterprise-120", "",
-                  "These instance schedules use Pure-EPSS. The shared architectures serve eight pods. "
+                  "All four shared designs serve the same 24 consumers in pods 4 through 11. "
+                  "The transitive design places a broker between consumers and the core. "
+                  "The DoS control replaces the co-located RCE on each of four provider components. "
+                  "Oracle-Index optimizes the index independently at each budget. "
                   "The calibrated model multiplies grouped dependency weights by 0.25. "
                   "The simulator requires all replicas in a group to fail. "
                   "Each architecture uses its own unpatched loss as the normalization baseline.", ""]
         if len(run["synthetic_seeds"]) == 1:
             lines += ["This smoke run measures trial variation for one inventory. "
                       "It cannot estimate variation between inventories.", ""]
-        lines += ["| Architecture | Policy | Compromise AURC | Loss AURC |", "|---|---|---:|---:|"]
-        outcomes = {}
-        for row in architecture:
-            if row["mode"] == "instance" and row["prior"] == "Pure-EPSS":
-                key = row["architecture"], row["policy"]
-                outcomes.setdefault(key, {})[row["endpoint"]] = _interval(row)
-        for (name, policy), values in outcomes.items():
-            lines.append(f"| {name} | {policy} | {values['critical_compromise']} | {values['business_loss']} |")
+        lines += ["| Mode | Prior | Architecture | Policy | Compromise AURC [95% CI] | Loss AURC [95% CI] |",
+                  "|---|---|---|---|---:|---:|"]
+        lines.extend(_architecture_rows(architecture, "policy"))
+        contrasts = _read_optional(root, "e7_contrasts")
+        if contrasts:
+            lines += ["", "### Full-VulRG minus matched controls", "",
+                      "Each difference pairs trial draws within a seed before resampling seeds. "
+                      "Negative differences favor Full-VulRG.", "",
+                      "| Mode | Prior | Architecture | Comparator | Compromise (pp) [95% CI] | Loss (pp) [95% CI] |",
+                      "|---|---|---|---|---:|---:|"]
+            lines.extend(_architecture_rows(contrasts, "comparator", 100))
         lines += ["", "### Full-VulRG minus Network+BizCrit without the dependency graph", "",
-                  "| Shared pods | Endpoint | Paired AURC difference [95% CI] |", "|---:|---|---:|"]
+                  "| Mode | Prior | Shared pods | Endpoint | Paired AURC difference [95% CI] |",
+                  "|---|---|---:|---|---:|"]
         for row in _read(root, "e7_fanout"):
-            if (row["statistic"] == "full_minus_no_dep" and row["mode"] == "instance"
-                    and row["prior"] == "Pure-EPSS"):
-                lines.append(f"| {row['shared_fanout']} | {row['endpoint']} | {_interval(row)} |")
+            if row["statistic"] == "full_minus_no_dep":
+                lines.append(f"| {row['mode']} | {row['prior']} | {row['shared_fanout']} "
+                             f"| {row['endpoint']} | {_interval(row)} |")
     (root / "SUMMARY_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

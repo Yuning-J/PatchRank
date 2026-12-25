@@ -16,7 +16,7 @@ Every single-instance patch or integer-cost component upgrade receives an **exac
 | --- | --- |
 | `vulrg/` | Core dual-graph risk engine (`model.py`, `optimizer.py`, `paths.py`, `priors.py`, `scenario.py`) and CLI entry point (`__main__.py`) |
 | `data/scenarios/` | Self-contained dated (`2024-08-08`) scenario fixtures (`es_enterprise.json`, `s1_openplc.json`, `s2_network_np.json`, `s3_ics_scada.json`), seeded synthetic multi-architecture `Enterprise-120` generator (`synthetic_generator.py`), and frozen E2 chronological replay summaries (`dated_replay.json`, `dated_replay_attribution.json`) |
-| `experiments/` | Full E1--E7 benchmark runners, stochastic simulator, controlled 3-architecture shared-service runner (`architecture.py`), counterfactual witness interventions, scalability diagnostics, topology-noise stress tests, vector PDF plotter (`figures.py`), and Markdown report generator (`report.py`) |
+| `experiments/` | Full E1--E7 benchmark runners, stochastic simulator, controlled 5-architecture shared-service runner (`architecture.py`), counterfactual witness interventions, scalability diagnostics, topology and foothold-label perturbation stress tests (`noise.py`), vector PDF plotter (`figures.py`), and Markdown report generator (`report.py`) |
 | `tests/` | Automated unit tests for dual-graph accounting, service/foothold link gating, incremental equivalence, guarded knapsack and exact threshold-knapsack solvers, simulation protocols, and CLI execution |
 | `requirements.txt` | Minimal Python 3.11+ package dependencies (`numpy`, `scipy`, `networkx`, `matplotlib`, `cvss`) |
 
@@ -74,8 +74,8 @@ Experimental blocks reproduced by `experiments/run_all.py`:
 - **E3 (`evaluation.py`)**: Same-optimizer sequential dual-graph mechanism ablations across priors and one-at-a-time + Dirichlet joint parameter sensitivity sweeps.
 - **E4 (`faithfulness.py`)**: Four-level / three-channel additive accounting closure and virtual witness-edge hardening in both the analytical model and the independent stochastic simulator.
 - **E5 (`scalability.py`)**: Fresh-process snapshot construction and incremental ranking timings from 10 to 2,000 assets, component-wise vs. whole-graph Brandes diagnostics, $2 \times 2$ certificate $\times$ memoization ablation, multi-step sequential runtime, and $4\times$ dense cross-pod mesh stress tests.
-- **E6 (`noise.py`)**: Defender dual-graph topology and mitigation perturbation robustness ($10\%\text{--}30\%$ missing edges, spurious edges, mitigation jitter, and combined noise).
-- **E7 (`architecture.py`)**: Controlled 120-asset 3-architecture comparison (`isolated`, `shared_spof`, and 4-replica `shared_redundant` failover) holding assets, vulnerabilities, costs, business levels, and communication links identical while sweeping cross-pod shared-service fan-out ($F \in \{0, 1, 2, 4, 8, 11\}$).
+- **E6 (`noise.py`)**: Defender dual-graph topology, mitigation, and foothold-annotation perturbation robustness ($10\%\text{--}30\%$ missing edges, spurious edges, mitigation jitter, combined noise, and random foothold-label flips), plus single-finding foothold audits and paired $2\times 2$ advisory-uncertainty comparisons on `ES`.
+- **E7 (`architecture.py`)**: Controlled 120-asset shared-service comparison across five designs (`isolated`, 1-hop `shared_spof`, 2-hop `shared_transitive`, 4-replica `shared_redundant` failover, and `shared_spof_dos` availability-only providers) matching the same 24 consumer assets (`pods 4..11`), comparing `Direct-Consumer (1-Hop)`, `Full-VulRG`, and exact fixed-budget `Oracle-Index` across both single-instance patches and whole-component upgrades, and sweeping shared-service fan-out ($F \in \{0, 1, 2, 4, 8, 11\}$).
 
 ---
 
