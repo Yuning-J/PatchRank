@@ -29,10 +29,10 @@ def _ep_ss_topology(model):
     """EPSS-weighted reachability proxy for the legacy ILLATION adaptation."""
     graph = model.network_graph.copy()
     forwarding = getattr(model.config, "respect_forwarding", True)
-    signals = {asset: max((model.scenario.vulnerabilities[key].epss or 0 for key in keys), default=0)
-               for asset, keys in model.network_instances.items()}
     for (u, v), edge in model.links.items():
-        factor = max(edge.baseline, signals.get(v, 0))
+        signal = max((model.scenario.vulnerabilities[key].epss or 0
+                      for key in model.edge_instances[u, v]), default=0)
+        factor = max(edge.baseline, signal)
         base = edge.access * edge.mitigation
         graph[u][v]["terminal"] = -math.log(max(1e-6, base * factor))
         transit = 1. if forwarding and edge.forwarding else factor

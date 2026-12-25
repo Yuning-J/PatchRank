@@ -5,7 +5,7 @@ from itertools import combinations
 import math
 
 import numpy as np
-from scipy.stats import kendalltau
+from scipy.stats import kendalltau, spearmanr
 
 from data.scenarios.synthetic_generator import generate
 from experiments.policies import POLICIES, SEQ_PRIORS, order_for
@@ -14,7 +14,7 @@ from experiments.statistics import (BOOTSTRAP_SEED, FRACTIONS, METRICS, TrialBoo
                                     cluster_mean, curve_record, interval, paired_difference)
 from vulrg import Config, RiskModel, load_scenario, optimizer
 from vulrg.optimizer import (IncrementalEvaluator, actions_for, largest_edge_synergy,
-                             oracle_portfolios, ordered_extend, sequential_extend)
+                             exact_oracle_portfolios, ordered_extend, sequential_extend)
 from vulrg.priors import PRIORS
 from vulrg.scenario import scenario_from_dict
 
@@ -30,6 +30,11 @@ HAS_GUARD = "guard" in signature(sequential_extend).parameters
 ABLATIONS = {
     "Prior-Only": None,
     "No-Network-Graph": _make_config(network_mix=0),
+    "True-No-Dependency-Graph": _make_config(no_dependency=True, cascade_mode="none",
+                                               uniform_centrality=True),
+    "Threshold-055": _make_config(criticality_threshold=.55),
+    "CVSS-CI-Foothold": _make_config(foothold_mode="cvss_ci"),
+    "Legacy-AV-Foothold": _make_config(foothold_mode="legacy_av"),
     "No-Dependency-Graph": _make_config(no_dependency=True, cascade_mode="none"),
     "Uniform-Centrality": _make_config(uniform_centrality=True),
     "Uniform-BizCrit": _make_config(uniform_business=True),
@@ -135,6 +140,50 @@ def _curve(simulator, portfolios, bootstrap):
     return curve_record([simulator.outcome(_patches(actions)) for actions in portfolios], bootstrap)
 
 
+MATCHED_PRIORS = ("VulRG-EL", "Pure-EPSS")
+
+
+class PriorOnlyModel(RiskModel):
+    """An additive prior objective with the same budget guard and sequential optimizer."""
+
+    def _instance_risks(self):
+        return {key: replace(risk, direct=risk.el / self.criticality[self.scenario.vulnerabilities[key].asset],
+                             indirect=0., downstream=())
+                for key, risk in super()._instance_risks().items()}
+
+
+def matched_model(scenario, prior, setting):
+    if setting is None:
+        return PriorOnlyModel(replace(scenario, links=(), dependencies=()),
+                              Config(prior=prior, network_mix=0., uniform_centrality=True,
+                                     uniform_business=True, no_dependency=True))
+    return RiskModel(scenario, replace(setting, prior=prior))
+
+
+def _unsegmented(scenario):
+    return replace(scenario, links=tuple(replace(link, exposed_components=()) for link in scenario.links))
+
+
+def _alignment(name, mode, model, actions, simulator):
+    """Rank all subsets, sharing evaluation trials and excluding planning draws."""
+    models = (model, RiskModel(model.scenario, replace(model.config, criticality_threshold=.55)))
+    evaluators = [IncrementalEvaluator(m) for m in models]
+    baseline = simulator.outcome(frozenset()).mean(axis=1, dtype=float)
+    gains, drops = [], []
+    for size in range(len(actions) + 1):
+        for subset in combinations(actions, size):
+            patches = _patches(subset)
+            gains.append([ev.marginal(patches).total for ev in evaluators])
+            drops.append(baseline - simulator.outcome(patches).mean(axis=1, dtype=float))
+    for fitted, scores in zip(models, np.asarray(gains).T, strict=True):
+        for endpoint, outcomes in zip(METRICS, np.asarray(drops).T, strict=True):
+            rho = (float(spearmanr(scores, outcomes).statistic)
+                   if np.ptp(scores) and np.ptp(outcomes) else None)
+            yield dict(scenario=name, system=model.scenario.id, mode=mode, endpoint=endpoint,
+                       subsets=len(gains), criticality_threshold=fitted.config.criticality_threshold,
+                       spearman_rho=rho)
+
+
 def worker(scenarios, name, file, variant, synthetic_seed, trials, draws, random_count, sensitivity):
     scenario = (scenario_from_dict(generate(120, synthetic_seed))
                 if synthetic_seed is not None else load_scenario(scenarios / file, variant))
@@ -146,7 +195,7 @@ def worker(scenarios, name, file, variant, synthetic_seed, trials, draws, random
     fitted_priors = {prior: model if prior == config.prior else RiskModel(scenario, _make_config(prior=prior))
                      for prior in PRIORS}
     result = dict(name=name, system=scenario.id, seed=synthetic_seed, trial_seed=seed, e1={}, e2={}, e3={},
-                  spent=[], synergy=[], sensitivity={}, schedule_compare={})
+                  spent=[], synergy=[], sensitivity={}, schedule_compare={}, alignment=[])
     for mode in ("instance", "bundle"):
         actions = actions_for(scenario, mode)
         budgets = budgets_for(actions)
@@ -164,24 +213,25 @@ def worker(scenarios, name, file, variant, synthetic_seed, trials, draws, random
         schedules["VulRG-Ind"] = _portfolios("VulRG-Ind", model, actions, budgets)
         if synthetic_seed is None:
             no_fwd_model = RiskModel(scenario, _make_config(respect_forwarding=False))
-            legacy_v1_model = RiskModel(scenario, _make_config(respect_forwarding=False, cascade_mode="legacy_pl"))
+            legacy_v1_model = RiskModel(_unsegmented(scenario), _make_config(
+                respect_forwarding=False, cascade_mode="legacy_pl", criticality_threshold=.55,
+                foothold_mode="legacy_av"))
             schedules["VulRG-Seq-NoForwarding"] = _portfolios("VulRG-Seq", no_fwd_model, actions, budgets)
             schedules["VulRG-Seq-LegacyV1"] = _portfolios(
                 "VulRG-Seq-Unguarded" if HAS_GUARD else "VulRG-Seq", legacy_v1_model, actions, budgets)
+        oracle_risk = exact_oracle_portfolios(model, actions, budgets)
+        schedules["Oracle-Index"] = _by_budget(oracle_risk, budgets)
+        curves["Oracle-Index"] = _curve(simulator, schedules["Oracle-Index"], bootstrap)
+        result["spent"].extend(_spending(name, scenario.id, mode, "Oracle-Index", budgets,
+                                         schedules["Oracle-Index"]))
         if len(actions) <= 13:
             planning = Simulator(scenario, seed + 100000, trials)
             oracle = _simulation_oracle(actions, budgets, planning)
             curves["Oracle-Opt"] = _curve(simulator, oracle, bootstrap)
-            oracle_risk = oracle_portfolios(model, actions, budgets)
-            schedules["Oracle-Index"] = _by_budget(oracle_risk, budgets)
-            nested = (optimizer.nested_oracle_portfolios(model, actions, budgets)
-                      if hasattr(optimizer, "nested_oracle_portfolios") else oracle_risk)
-            schedules["Nested-Oracle-Index"] = _by_budget(nested, budgets)
-            curves["Oracle-Index"] = _curve(simulator, schedules["Oracle-Index"], bootstrap)
+            schedules["Nested-Oracle-Index"] = optimizer.nested_oracle_portfolios(model, actions, budgets)
+            result["alignment"].extend(_alignment(name, mode, model, actions, simulator))
             primary = IncrementalEvaluator(model)
             result["spent"].extend(_spending(name, scenario.id, mode, "Oracle-Opt", budgets, oracle))
-            result["spent"].extend(_spending(name, scenario.id, mode, "Oracle-Index", budgets,
-                                             [oracle_risk[b] for b in budgets]))
             for budget, simulation_best in zip(budgets, oracle, strict=True):
                 result["synergy"].append(dict(scenario=name, system=scenario.id, mode=mode,
                     kind="oracle", budget=budget,
@@ -195,6 +245,9 @@ def worker(scenarios, name, file, variant, synthetic_seed, trials, draws, random
             curve = curves[policy] if policy in curves else _curve(simulator, plans, bootstrap)
             reductions = [evaluator.marginal(_patches(plan)).total for plan in plans]
             comparison[policy] = dict(curve=curve, budgets=budgets, reductions=reductions)
+        for plan in comparison.values():
+            plan["optimality_gap"] = [optimum - actual for optimum, actual in zip(
+                comparison["Oracle-Index"]["reductions"], plan["reductions"], strict=True)]
         result["schedule_compare"][mode] = comparison
         edge_bundle = largest_edge_synergy(model, actions)
         if edge_bundle:
@@ -224,8 +277,15 @@ def worker(scenarios, name, file, variant, synthetic_seed, trials, draws, random
             graph = _curve(simulator, _portfolios("VulRG-Seq", fitted, actions, budgets), bootstrap)
         raw = _curve(simulator, _portfolios("Prior-Only", fitted, actions, budgets), bootstrap)
         result["e2"][prior] = dict(prior=raw, static_graph=static, graph=graph)
-    for label, setting in ABLATIONS.items():
-        result["e3"][label] = result["e2"]["VulRG-EL"]["prior"] if setting is None else evaluated(setting)
+    for prior in MATCHED_PRIORS:
+        for label, setting in ABLATIONS.items():
+            if label == "Full-VulRG":
+                curve = seq_by_prior[prior]
+            else:
+                inventory = _unsegmented(scenario) if label == "Legacy-AV-Foothold" else scenario
+                fitted = matched_model(inventory, prior, setting)
+                curve = _curve(simulator, _portfolios("VulRG-Seq", fitted, actions, budgets), bootstrap)
+            result["e3"][prior, label] = curve
     if sensitivity:
         baseline_order = {action.id: index for index, action in enumerate(orders[config])}
         top = min(10, len(actions))
@@ -285,7 +345,9 @@ def aggregate(records, draws):
                     for i, fraction in enumerate(FRACTIONS):
                         schedule_compare.append(dict(
                             **info, system=system["system"], budget_fraction=float(fraction),
-                            budget=plan["budgets"][i], index_reduction=plan["reductions"][i]))
+                            budget=plan["budgets"][i], index_reduction=plan["reductions"][i],
+                            oracle_index_reduction=system["schedule_compare"][mode]["Oracle-Index"]["reductions"][i],
+                            optimality_gap=plan["optimality_gap"][i]))
         for prior in PRIORS:
             pairings = [s["e2"][prior] for s in systems]
             info = dict(scenario=name, prior=prior, systems=len(systems))
@@ -294,14 +356,16 @@ def aggregate(records, draws):
                 values = [paired_difference(pair["prior"], pair[variant], "aurc")
                           if model.endswith("gain") else pair[variant] for pair in pairings]
                 e2.extend(_scalar_rows(values, draws, "aurc", info | {"variant": model}))
-        for ablation in ABLATIONS:
-            data = [s["e3"][ablation] for s in systems]
-            pairs = [paired_difference(s["e3"][ablation], s["e3"]["Full-VulRG"], "aurc") for s in systems]
-            setting = ABLATIONS[ablation]
-            info = dict(scenario=name, ablation=ablation, systems=len(systems),
-                        cascade_mode=getattr(setting, "cascade_mode", "v1") if setting else None)
-            e3.extend(_scalar_rows(data, draws, "aurc", info | {"statistic": "aurc"}))
-            e3.extend(_scalar_rows(pairs, draws, "aurc", info | {"statistic": "delta_vs_full"}))
+        for prior in MATCHED_PRIORS:
+            for label, setting in ABLATIONS.items():
+                data = [s["e3"][prior, label] for s in systems]
+                pairs = [paired_difference(s["e3"][prior, label], s["e3"][prior, "Full-VulRG"], "aurc")
+                         for s in systems]
+                info = dict(scenario=name, ablation=label, systems=len(systems), prior=prior,
+                            optimizer="VulRG-Seq", mode="instance",
+                            cascade_mode=setting.effective_cascade_mode if setting else "none")
+                e3.extend(_scalar_rows(data, draws, "aurc", info | {"statistic": "aurc"}))
+                e3.extend(_scalar_rows(pairs, draws, "aurc", info | {"statistic": "delta_vs_full"}))
 
     groups["Pooled"] = records
     for name, systems in groups.items():
@@ -343,6 +407,7 @@ def aggregate(records, draws):
                 e1_schedules=schedules, e1_schedule_compare=schedule_compare,
                 e3_ablation=e3, e3_sensitivity=sensitivity,
                 e1_seed_endpoints=seed_endpoints,
+                e1_alignment=[row for record in records for row in record["alignment"]],
                 e1_budgets=[row for record in records for row in record["spent"]],
                 e1_synergy=[row for record in records for row in record["synergy"]])
 

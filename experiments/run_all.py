@@ -1,4 +1,4 @@
-"""Run the E1–E6 benchmark and regenerate its publication artifacts."""
+"""Run the E1–E7 benchmark and regenerate its publication artifacts."""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +28,7 @@ import numpy
 import scipy
 
 from data.scenarios.synthetic_generator import generate
-from experiments import faithfulness, noise, replay_attribution, threat_regime
+from experiments import architecture, faithfulness, noise, replay_attribution, threat_regime
 from experiments.evaluation import CASES, aggregate, worker
 from experiments.scalability import SIZES, diagnostics, measure
 from experiments.walkthrough import np_factorial, walkthrough
@@ -97,23 +97,30 @@ def benchmark(directory, workers, quick):
     perturbations = 2 if quick else RANDOM_PERTURBATIONS
     jobs = [(name, filename, variant, None, True) for name, filename, variant in CASES]
     jobs.extend(("Enterprise-120", None, None, seed, index < 5) for index, seed in enumerate(seeds))
+    arch_jobs = [(seed, mode, prior, trials, draws) for seed in seeds
+                 for mode in ("instance", "bundle") for prior in ("Pure-EPSS", "VulRG-EL")]
     outputs = {}
     if workers == 1:
         for index, (name, file, variant, seed, sens) in enumerate(jobs):
             outputs[index] = _case(name, file, variant, seed, trials, draws, perturbations, sens)
             print(f"E1–E3 {name} {seed or ''} ({index + 1}/{len(jobs)})", flush=True)
+        arch_records = [architecture.evaluate(*job) for job in arch_jobs]
     else:
         with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
             futures = {pool.submit(_case, name, file, variant, seed, trials, draws,
                                    perturbations, sens): index
                        for index, (name, file, variant, seed, sens) in enumerate(jobs)}
+            arch_futures = [pool.submit(architecture.evaluate, *job) for job in arch_jobs]
             for future in as_completed(futures):
                 index = futures[future]
                 row = future.result()
                 outputs[index] = row
                 print(f"E1–E3 {row['name']} {row['seed'] or ''} ({len(outputs)}/{len(jobs)})", flush=True)
+            arch_records = [future.result() for future in arch_futures]
+    print(f"E7 architectures and fan-out ({len(seeds)} seeds)", flush=True)
     records = [outputs[index] for index in range(len(jobs))]
     summary = aggregate(records, draws)
+    summary.update(architecture.aggregate(arch_records, draws))
     summary["e1_threat_regime"] = [
         row for scenario in ("ES", "Enterprise-120")
         for row in threat_regime.aggregate([r["threat"] for r in records if r["name"] == scenario], draws)]

@@ -7,10 +7,29 @@ import random
 STAMP = "2024-08-08"
 
 
-def generate(size, seed, kind="enterprise", dense_mesh=False):
+ARCHITECTURES = ("isolated", "shared_spof", "shared_redundant")
+
+
+def _annotate(signal, dos=False):
+    av = signal["av"]
+    signal["foothold"] = av != "L" and not dos
+    if dos or av == "L":
+        signal["scope_changed"] = False
+    scope = "C" if signal["scope_changed"] else "U"
+    privileges = "L" if av == "L" else "N"
+    ci = "N" if dos else "H"
+    signal["cvss_vector"] = (f"CVSS:3.1/AV:{av}/AC:L/PR:{privileges}/UI:N/S:{scope}"
+                             f"/C:{ci}/I:{ci}/A:H")
+    return signal
+
+
+def generate(size, seed, kind="enterprise", dense_mesh=False, architecture="isolated", shared_fanout=8):
+    if architecture not in ARCHITECTURES or type(shared_fanout) is not int or shared_fanout < 0:
+        raise ValueError("Invalid architecture or fan-out")
     if not 10 <= size <= 2000 or kind not in ("enterprise", "ics"):
         raise ValueError("Choose 10–2,000 assets and enterprise or ics")
     rng = random.Random(seed)
+    annotation_rng = random.Random(seed + 900_006)
     raw = dict(id=f"{kind}-{size}-{seed}", snapshot_date=STAMP, hosts=[], assets=[],
                components=[], vulnerabilities=[], dependencies=[], network=[], external_entries=[],
                provenance=f"Synthetic {kind}; Python Random seed {seed}; 10-asset subnet template")
@@ -29,10 +48,30 @@ def generate(size, seed, kind="enterprise", dense_mesh=False):
                                 kev=kev, active_exploitation=kev or epss > .73,
                                 exploit_exists=kev or rng.random() < .17 + .6 * epss,
                                 scope_changed=rng.random() < .26, propagating_malware=rng.random() < .08))
+            _annotate(samples[-1], av != "L" and annotation_rng.random() < .2)
         pool[family] = samples
     # The two shared CVEs have exactly equal target-edge exploit scores under Dated-EL.
     tied = dict(av="N", cvss=9.8, exploitability=3.9, impact=5.9, epss=.68, kev=True,
                 active_exploitation=True, exploit_exists=True, scope_changed=True, propagating_malware=False)
+    _annotate(tied)
+    providers = [
+        _annotate(dict(tied, cve="SYN-provider-DoS", epss=.82, impact=3.6, cvss=7.5), dos=True),
+        _annotate(dict(tied, cve="SYN-provider-service", epss=.36, scope_changed=False,
+                       kev=False, active_exploitation=False)),
+    ]
+    provider_indices = (6, 16)
+    if size >= 40:
+        provider_indices = (6, 16, 26, 36)
+        common = dict(av="N", exploit_exists=True, kev=False, active_exploitation=False,
+                      scope_changed=False, propagating_malware=False)
+        providers = [
+            _annotate(dict(common, cve="SYN-provider-DoS-A", epss=.26, exploitability=3.9,
+                           impact=3.6, cvss=7.5), dos=True),
+            _annotate(dict(common, cve="SYN-provider-DoS-B", epss=.22, exploitability=2.8,
+                           impact=3.6, cvss=7.5), dos=True),
+            _annotate(dict(common, cve="SYN-provider-RCE", epss=.18, exploitability=2.2,
+                           impact=5.9, cvss=8.1)),
+        ]
     roles = ("public proxy", "VPN gateway", "identity relay", "application", "database",
              "backup", "service workstation", "industrial historian", "HMI", "controller")
     zones = ("DMZ", "DMZ", "Internal", "Internal", "Core", "Core", "Internal",
@@ -57,6 +96,9 @@ def generate(size, seed, kind="enterprise", dense_mesh=False):
             signals = rng.sample(pool[family], 2 if family == "service" and position not in (0, 2) else 1)
             if family == "service" and position == 2:
                 signals = [dict(tied, cve="SYN-bottleneck-A"), dict(tied, cve="SYN-bottleneck-B")]
+            # Override only after sampling so the inventory RNG stays aligned.
+            if family == "service" and index in provider_indices:
+                signals = providers
             for signal in signals:
                 raw["vulnerabilities"].append(dict(id=component + ":" + signal["cve"], asset=asset,
                                                        component=component, signal_date=STAMP,
@@ -71,22 +113,28 @@ def generate(size, seed, kind="enterprise", dense_mesh=False):
             raw["dependencies"].append(dict(dependent=asset + ".service", prerequisite=source,
                                             rules=["DR"], mitigation=.82))
 
-    def link(source, target, access, mitigation, baseline=.06, forwarding=False):
-        raw["network"].append(dict(source=source, target=target, access=access,
-                                    mitigation=mitigation, baseline=baseline, forwarding=forwarding))
+    def link(source, target, access, mitigation, baseline=.06, forwarding=False, service_only=False):
+        row = dict(source=source, target=target, access=access, mitigation=mitigation,
+                   baseline=baseline, forwarding=forwarding)
+        if service_only:
+            row["exposed_components"] = [target + ".service"]
+        raw["network"].append(row)
 
     for start in range(0, size, width):
         for position in (0, 1):
             if start + position < size:
                 target = f"a{start + position:04}"
                 raw["external_entries"].append(target)
-                link("EXT", target, .91, .92)
+                link("EXT", target, .91, .92, forwarding=position == 0)
         for a, b in ((0, 1), (0, 2), (1, 2), (2, 3), (2, 6), (3, 4),
                      (3, 5), (6, 3), (5, 4), (6, 7), (7, 8), (8, 9), (7, 9)):
             if start + b < size and start + a < size:
                 zone_cross = a < 7 <= b
                 link(f"a{start + a:04}", f"a{start + b:04}",
-                     round(rng.uniform(.75, .96), 4), .38 if zone_cross else .9)
+                     round(rng.uniform(.75, .96), 4), .38 if zone_cross else .9,
+                     service_only=(a, b) == (0, 2))
+        if start + 6 < size:
+            link(f"a{start:04}", f"a{start + 6:04}", .92, .90, .04, service_only=True)
     if dense_mesh:
         # Preserve all standard draws. Prefer forward shortcuts to keep paths
         # local even when hundreds of pods are joined into a ring.
@@ -111,6 +159,24 @@ def generate(size, seed, kind="enterprise", dense_mesh=False):
                 if len(existing) - before >= 45:
                     break
                 lateral(start + a, start + b)
+    # Fixed role/replica assignments require no random draws. Keep dependency
+    # choices independent of the inventory and communication RNG.
+    if architecture != "isolated" and shared_fanout:
+        redundant = architecture == "shared_redundant"
+        first = 4 if redundant else 1
+        sources = tuple(f"a{p * width + 6:04}.service" for p in range(first) if p * width + 6 < size)
+        dep_rng = random.Random(seed + 900_007)
+        for pod in range(first, min(first + shared_fanout, (size + width - 1) // width)):
+            for pos in dep_rng.sample((3, 4, 7), 3):
+                index = pod * width + pos
+                if index >= size:
+                    continue
+                target = f"a{index:04}.service"
+                for source in sources:
+                    dep = dict(dependent=target, prerequisite=source, rules=["SR", "DR"], mitigation=.90)
+                    if redundant:
+                        dep["redundancy_group"] = f"rg-{target}"
+                    raw["dependencies"].append(dep)
     return raw
 
 
@@ -120,9 +186,12 @@ def main():
     parser.add_argument("seed", type=int)
     parser.add_argument("--kind", choices=("enterprise", "ics"), default="enterprise")
     parser.add_argument("--dense-mesh", action="store_true")
+    parser.add_argument("--architecture", choices=ARCHITECTURES, default="isolated")
+    parser.add_argument("--shared-fanout", type=int, default=8)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    payload = json.dumps(generate(args.size, args.seed, args.kind, args.dense_mesh), indent=2) + "\n"
+    payload = json.dumps(generate(args.size, args.seed, args.kind, args.dense_mesh,
+                                  args.architecture, args.shared_fanout), indent=2) + "\n"
     if args.output:
         args.output.write_text(payload, encoding="utf-8")
     else:

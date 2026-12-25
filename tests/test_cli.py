@@ -54,6 +54,8 @@ class NamedScenarioAndCliTests(unittest.TestCase):
             self.assertIn(f"scenario {expected_id}", proc.stdout)
             self.assertIn(f"mode {mode} | prior {prior}", proc.stdout)
             self.assertIn("top witness edge:", proc.stdout)
+            if scenario == "ES":
+                self.assertIn("55 vulnerability instances, 9 network targets", proc.stdout)
 
 
 if __name__ == "__main__":

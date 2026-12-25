@@ -1,12 +1,12 @@
-# PatchRank (`vulrg`): Prior-Agnostic Dual-Graph Vulnerability Prioritization
+# PatchRank (`vulrg`): Budgeted Patch Planning with Exact Incremental Dual-Graph Evaluation
 
-**PatchRank (`vulrg`)** is a reproducible reference implementation and benchmark suite for **prior-agnostic dual-graph vulnerability patch prioritization and exact counterfactual explanation** across enterprise enclaves, multi-pod networks, and industrial control systems (ICS/SCADA/PLC).
+**PatchRank (`vulrg`)** is a reproducible reference implementation and benchmark suite for **budgeted vulnerability patch planning, exact incremental counterfactual evaluation, and service-disruption risk attribution** across enterprise enclaves, segmented multi-pod networks, and industrial control systems (ICS/SCADA/PLC).
 
 The framework couples:
-1. **A Forwarding-Aware Communication Attack Graph ($G_N$)** — separating permitted intermediate transit forwarding (such as stateful firewall relays) from exploit-mediated terminal target compromise under top-$k$ Noisy-OR route exposure; and
-2. **An Availability-Driven Functional Dependency Graph ($G_{\mathrm{FD}} / G_{\mathrm{prop}}$)** — propagating bounded cross-host service disruption cascades ($H \le 3$ hops) while closing local risk accounting exactly across **deployment instances $\to$ components $\to$ assets $\to$ hosts**.
+1. **A Service- and Forwarding-Aware Communication Graph ($G_N$)**: gating link compromise by exposed network services and foothold capability (separating remote code-execution footholds from availability-only DoS and permitted intermediate firewall transit forwarding) under top-$k$ Noisy-OR route exposure; and
+2. **An Availability-Driven Functional Dependency Graph ($G_{\mathrm{FD}} / G_{\mathrm{prop}}$)**: propagating bounded cross-host service disruption cascades ($H \le 3$ hops, with optional active-standby redundancy discounting) while closing local risk accounting exactly across **deployment instances $\to$ components $\to$ assets $\to$ hosts**.
 
-Every single-instance patch or integer-cost component upgrade receives an **exact three-channel counterfactual explanation card** ($\Delta R_{\mathrm{system}} = \Delta R_{\mathrm{dir}} + \Delta R_{\mathrm{ind}} + \Delta R_{\mathrm{net}}$) with concrete attack-route and cross-host dependency witnesses, accelerated by **component-wise weighted Brandes centrality**, a **route-skipping incremental certificate**, and a **knapsack-guarded cost-bucketed beam optimizer**.
+Every single-instance patch or integer-cost component upgrade receives an **exact three-channel counterfactual explanation card** ($\Delta R_{\mathrm{system}} = \Delta R_{\mathrm{dir}} + \Delta R_{\mathrm{ind}} + \Delta R_{\mathrm{net}}$) with concrete attack-route and cross-host dependency witnesses, accelerated by **component-wise weighted Brandes centrality**, an **exact route-skipping incremental certificate**, a **knapsack-guarded cost-bucketed beam optimizer**, and an **exact pod-decomposed residual-threshold knapsack solver** (`exact_oracle_portfolios`) for fixed-budget optimality benchmarking.
 
 ---
 
@@ -15,9 +15,9 @@ Every single-instance patch or integer-cost component upgrade receives an **exac
 | Path | Description |
 | --- | --- |
 | `vulrg/` | Core dual-graph risk engine (`model.py`, `optimizer.py`, `paths.py`, `priors.py`, `scenario.py`) and CLI entry point (`__main__.py`) |
-| `data/scenarios/` | Self-contained dated (`2024-08-08`) scenario fixtures (`es_enterprise.json`, `s1_openplc.json`, `s2_network_np.json`, `s3_ics_scada.json`), seeded synthetic `Enterprise-120` generator (`synthetic_generator.py`), and frozen E2 chronological replay summaries (`dated_replay.json`, `dated_replay_attribution.json`) |
-| `experiments/` | Full E1--E6 benchmark runners, stochastic simulator, counterfactual interventions, scalability diagnostics, topology-noise stress tests, vector PDF plotter (`figures.py`), and Markdown report generator (`report.py`) |
-| `tests/` | Automated unit tests for dual-graph accounting, incremental equivalence, guarded knapsack optimization, simulation protocols, and CLI execution |
+| `data/scenarios/` | Self-contained dated (`2024-08-08`) scenario fixtures (`es_enterprise.json`, `s1_openplc.json`, `s2_network_np.json`, `s3_ics_scada.json`), seeded synthetic multi-architecture `Enterprise-120` generator (`synthetic_generator.py`), and frozen E2 chronological replay summaries (`dated_replay.json`, `dated_replay_attribution.json`) |
+| `experiments/` | Full E1--E7 benchmark runners, stochastic simulator, controlled 3-architecture shared-service runner (`architecture.py`), counterfactual witness interventions, scalability diagnostics, topology-noise stress tests, vector PDF plotter (`figures.py`), and Markdown report generator (`report.py`) |
+| `tests/` | Automated unit tests for dual-graph accounting, service/foothold link gating, incremental equivalence, guarded knapsack and exact threshold-knapsack solvers, simulation protocols, and CLI execution |
 | `requirements.txt` | Minimal Python 3.11+ package dependencies (`numpy`, `scipy`, `networkx`, `matplotlib`, `cvss`) |
 
 ---
@@ -53,9 +53,9 @@ Supported `--prior` choices: `VulRG-EL`, `Two-tier`, `Pure-EPSS`, `Pure-CVSS`.
 python -m unittest discover -s tests -v
 ```
 
-### 4. Reproducing the E1--E6 Experimental Suite and Figures
+### 4. Reproducing the E1--E7 Experimental Suite and Figures
 
-All experiments run completely offline and write JSON/CSV tables, a SHA-256 `manifest.json`, `SUMMARY_REPORT.md`, and vector PDF plots into `results/` (`results/figures/`):
+All experiments run completely offline and write JSON/CSV tables, a SHA-256 `manifest.json`, `SUMMARY_REPORT.md`, and 8 vector PDF plots into `results/` (`results/figures/`):
 
 ```bash
 # Fast smoke verification (512 trials, 1 synthetic seed -> results/smoke/)
@@ -69,12 +69,13 @@ python experiments/figures.py --results results --output results/figures
 ```
 
 Experimental blocks reproduced by `experiments/run_all.py`:
-- **E1 & E1b (`evaluation.py`, `threat_regime.py`)**: Single-instance and integer-cost component-upgrade AURC across reconstructed deployments and 20 `Enterprise-120` inventories, $2 \times 2$ `NP` topology factorial contrasts, schedule mechanism ablations, and assumed-breach internal foothold regimes ($\pi \in \{0\%, 25\%, 50\%, 75\%\}$).
+- **E1 & E1b (`evaluation.py`, `threat_regime.py`)**: Single-instance and integer-cost component-upgrade AURC across reconstructed deployments and 20 `Enterprise-120` inventories, exact fixed-budget threshold-knapsack optimality gaps, all-subset index-to-outcome Spearman alignment, $2 \times 2$ `NP` topology factorial contrasts, and assumed-breach internal foothold regimes ($\pi \in \{0\%, 25\%, 50\%, 75\%\}$).
 - **E2 (`replay_attribution.py`, `evaluation.py`)**: Prior-agnostic dual-graph pairing across four node priors and chronological replay shift-share / counterfactual freshness attribution (2021--2026).
-- **E3 (`evaluation.py`)**: Dual-graph architectural ablations and one-at-a-time + Dirichlet joint parameter sensitivity sweeps.
+- **E3 (`evaluation.py`)**: Same-optimizer sequential dual-graph mechanism ablations across priors and one-at-a-time + Dirichlet joint parameter sensitivity sweeps.
 - **E4 (`faithfulness.py`)**: Four-level / three-channel additive accounting closure and virtual witness-edge hardening in both the analytical model and the independent stochastic simulator.
 - **E5 (`scalability.py`)**: Fresh-process snapshot construction and incremental ranking timings from 10 to 2,000 assets, component-wise vs. whole-graph Brandes diagnostics, $2 \times 2$ certificate $\times$ memoization ablation, multi-step sequential runtime, and $4\times$ dense cross-pod mesh stress tests.
 - **E6 (`noise.py`)**: Defender dual-graph topology and mitigation perturbation robustness ($10\%\text{--}30\%$ missing edges, spurious edges, mitigation jitter, and combined noise).
+- **E7 (`architecture.py`)**: Controlled 120-asset 3-architecture comparison (`isolated`, `shared_spof`, and 4-replica `shared_redundant` failover) holding assets, vulnerabilities, costs, business levels, and communication links identical while sweeping cross-pod shared-service fan-out ($F \in \{0, 1, 2, 4, 8, 11\}$).
 
 ---
 

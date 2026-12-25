@@ -52,6 +52,37 @@ class Vulnerability:
     cvss_vector: str | None = None
     cvss_vector_date: str | None = None
     reported_products: tuple[str, ...] = ()
+    foothold: bool | None = None
+
+
+FOOTHOLD_MODES = ("annotated", "cvss_ci", "legacy_av")
+
+
+def is_pure_dos_vector(cvss_vector: str | None) -> bool:
+    return bool(cvss_vector and "/C:N/I:N/" in cvss_vector and "/A:N" not in cvss_vector)
+
+
+def can_gain_foothold(vuln: Vulnerability, mode: str = "annotated") -> bool:
+    if mode not in FOOTHOLD_MODES:
+        raise ValueError(f"Unknown foothold mode: {mode}")
+    if vuln.av not in ("N", "A"):
+        return False
+    if mode == "legacy_av":
+        return True
+    if is_pure_dos_vector(vuln.cvss_vector):
+        return False
+    return mode == "cvss_ci" or vuln.foothold is None or vuln.foothold
+
+
+def can_remotely_disrupt(vuln: Vulnerability) -> bool:
+    if vuln.av not in ("N", "A"):
+        return False
+    # Client or management findings need a compromised host to cause an outage.
+    if vuln.foothold is False and not is_pure_dos_vector(vuln.cvss_vector):
+        return False
+    if vuln.cvss_vector is None:
+        return vuln.impact > 0
+    return any(metric in ("A:L", "A:H") for metric in vuln.cvss_vector.split("/"))
 
 
 @dataclass(frozen=True)
@@ -60,6 +91,7 @@ class Dependency:
     prerequisite: str
     rules: tuple[str, ...]
     mitigation: float
+    redundancy_group: str | None = None
 
     @property
     def tau(self):
@@ -74,6 +106,11 @@ class Link:
     mitigation: float
     baseline: float
     forwarding: bool = False
+    exposed_components: tuple[str, ...] = ()
+
+    def exposes(self, vuln):
+        return vuln.asset == self.target and (
+            not self.exposed_components or vuln.component in self.exposed_components)
 
 
 @dataclass(frozen=True)
@@ -148,7 +185,9 @@ def scenario_from_dict(raw, variant=None):
                  and (vuln.cvss_vector_date is None
                       or date.fromisoformat(vuln.cvss_vector_date) <= snapshot)
                  and all(v is None or type(v) is bool for v in
-                         (vuln.exploit_exists, vuln.active_exploitation, vuln.kev))
+                         (vuln.exploit_exists, vuln.active_exploitation, vuln.kev, vuln.foothold))
+                 and (vuln.cvss_vector is None or isinstance(vuln.cvss_vector, str))
+                 and not (vuln.foothold and is_pure_dos_vector(vuln.cvss_vector))
                  and all(type(v) is bool for v in (vuln.scope_changed, vuln.propagating_malware)),
                  f"Invalid vulnerability instance: {vuln.id}")
         deployments.add(deployment)
@@ -159,11 +198,17 @@ def scenario_from_dict(raw, variant=None):
         _require(pair not in dependencies and pair[0] != pair[1]
                  and all(node in components for node in pair) and edge.rules
                  and set(edge.rules) <= TAU.keys() and _bounded(edge.mitigation, 0, 1)
+                 and (edge.redundancy_group is None or
+                      (isinstance(edge.redundancy_group, str) and edge.redundancy_group))
                  and edge.mitigation > 0, f"Invalid dependency: {pair}")
         dependencies[pair] = edge
     links = {}
     for row in raw["network"]:
-        edge = Link(**row)
+        exposed = row.get("exposed_components", [])
+        _require(isinstance(exposed, list) and all(
+            isinstance(cid, str) and cid in components and components[cid].asset == row["target"]
+            for cid in exposed), f"Invalid exposed components: {exposed}")
+        edge = Link(**(row | {"exposed_components": tuple(exposed)}))
         pair = edge.source, edge.target
         _require(pair not in links and pair[0] != pair[1]
                  and (edge.source == EXT or edge.source in assets) and edge.target in assets

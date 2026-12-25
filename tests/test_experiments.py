@@ -1,3 +1,4 @@
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -6,8 +7,8 @@ import unittest
 import numpy as np
 
 from data.scenarios.synthetic_generator import generate
-from experiments import faithfulness, noise, replay_attribution, scalability, threat_regime
-from experiments.evaluation import aggregate, sensitivity_settings, worker
+from experiments import architecture, faithfulness, noise, replay_attribution, replay_attribution, scalability, threat_regime
+from experiments.evaluation import ABLATIONS, aggregate, sensitivity_settings, worker
 from experiments.policies import _ep_ss_topology
 from experiments.simulation import Simulator
 from experiments.statistics import (TrialBootstrap, cluster_draws, cluster_mean, curve_record,
@@ -74,7 +75,7 @@ class ExperimentTests(unittest.TestCase):
         zero = Simulator(scenario, 31, 513, internal_foothold_prob=0.)
         self.assertIsNone(zero.initial_footholds)
         self.assertEqual(hashlib.sha256(default.outcome(()).tobytes()).hexdigest(),
-                         "2edcb3fa58a2115e348b1db029f7ebbe689d35e8b904e44a7eb8ad0d7516e7a6")
+                         "eba02de323b3a85df12aa66a99753c47f675d23a8280977fdbe20e59ba3a96a5")
         for patches in ((), tuple(scenario.vulnerabilities)[::2], tuple(scenario.vulnerabilities)):
             np.testing.assert_array_equal(default.outcome(patches), zero.outcome(patches))
         with self.assertRaises(ValueError):
@@ -112,7 +113,7 @@ class ExperimentTests(unittest.TestCase):
         raw["dependencies"] = [dict(prerequisite="a0000.os", dependent="a0004.service",
                                     rules=["ER"], mitigation=1.)]
         raw["vulnerabilities"] = raw["vulnerabilities"][:1]
-        raw["vulnerabilities"][0].update(av="N", epss=1., impact=6., exploitability=3.9, kev=True)
+        raw["vulnerabilities"][0].update(av="N", foothold=True, cvss_vector=None, epss=1., impact=6., exploitability=3.9, kev=True)
         scenario = scenario_from_dict(raw)
         baseline = Simulator(scenario, 51, 2049).outcome(())
         link = Simulator(scenario, 51, 2049, link_mitigation_overrides={("EXT", "a0000"): .1})
@@ -126,7 +127,7 @@ class ExperimentTests(unittest.TestCase):
     def test_dense_mesh_preserves_inventory(self):
         frozen = json.dumps(generate(10, 772), sort_keys=True).encode()
         self.assertEqual(hashlib.sha256(frozen).hexdigest(),
-                         "bd2bc59e704115a30e958f4e09f4075ced4a11749e1eb8c94e1af60e4003e4cd")
+                         "541a9dafb260b859a094d23a98da7571acb0caf88e9747d91d02032a4fec9bfa")
         for size in (10, 50, 120):
             raw = generate(size, 123)
             self.assertEqual(generate(size, 123, dense_mesh=False), raw)
@@ -192,7 +193,7 @@ class ExperimentTests(unittest.TestCase):
             for u, v in (("EXT", "a0000"), ("a0000", "a0001"))]
         raw["external_entries"] = ["a0000"]
         for v in raw["vulnerabilities"]:
-            v.update(epss=.2, av="N")
+            v.update(epss=.2, av="N", foothold=True, cvss_vector=None)
         model = RiskModel(scenario_from_dict(raw))
         model.targets = ("a0001",)
         influence = _ep_ss_topology(model)
@@ -204,11 +205,17 @@ class ExperimentTests(unittest.TestCase):
         tables = aggregate([result], 10)
         for mode in ("bundle", "instance"):
             plans = result["schedule_compare"][mode]
-            if "Oracle-Index" in plans:
-                self.assertIn("Nested-Oracle-Index", plans)
+            self.assertTrue({"Oracle-Index", "Nested-Oracle-Index"} <= plans.keys())
+            self.assertTrue(all(gap >= -1e-12 for gap in plans["VulRG-Seq"]["optimality_gap"]))
             policies = {r["policy"] for r in tables["e1_schedules"] if r["mode"] == mode}
             self.assertTrue({"VulRG-Seq", "VulRG-Ind", "VulRG-Seq-Unguarded"} <= policies)
             self.assertTrue({"VulRG-Seq (Two-tier)", "VulRG-Seq (EPSS)"} <= result["e1"][mode].keys())
+        self.assertEqual(len(tables["e1_alignment"]), 8)
+        self.assertEqual({r["criticality_threshold"] for r in tables["e1_alignment"]}, {0., .55})
+        self.assertEqual({r["prior"] for r in tables["e3_ablation"]}, {"Pure-EPSS", "VulRG-EL"})
+        self.assertIn("True-No-Dependency-Graph", ABLATIONS)
+        for prior in ("Pure-EPSS", "VulRG-EL"):
+            self.assertIs(result["e3"][prior, "Full-VulRG"], result["e2"][prior]["graph"])
         self.assertEqual({r["variant"] for r in tables["e2_priors"]},
                          {"graph", "prior", "gain", "static_graph", "static_gain"})
         self.assertIs(result["e2"]["Pure-EPSS"]["graph"], result["e1"]["instance"]["VulRG-Seq (EPSS)"])
@@ -253,3 +260,105 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(row["full_seconds"], 3.)
         self.assertEqual(row["full_seconds_mean"], 4.)
         self.assertEqual(row["full_seconds_iqr"], 2.)
+
+
+class ControlledOutageTests(unittest.TestCase):
+    def controlled_simulator(self, scenario, drawn):
+        sim = Simulator(scenario, 142, 8)
+        sim.vuln_draws.fill(0)
+        for key in drawn:
+            sim.vuln_draws[sim.index[key]] = 255
+        sim.background.fill(0)
+        sim.disrupts.fill(255)
+        sim.cascade.fill(255)
+        for hop in sim.access:
+            hop.fill(255)
+        return sim
+
+    def test_remote_dos_needs_service_access_but_no_compromise(self):
+        scenario = load_scenario(DATA / "es_enterprise.json")
+        dos = "dns.os:CVE-2023-44487"
+        sim = self.controlled_simulator(scenario, [dos])
+        self.assertTrue(sim.remote_disrupt_only[sim.index[dos]])
+        np.testing.assert_array_equal(sim.outcome(()), 0)
+        # Expose the OS only on the DMZ link and count DNS itself as critical.
+        scenario = replace(scenario, links=tuple(
+            replace(link, exposed_components=("dns.os",))
+            if (link.source, link.target) == ("fw_ext", "dns") else link for link in scenario.links))
+        sim = self.controlled_simulator(scenario, [dos])
+        sim.critical[:] = True
+        breached, losses = sim.outcome(())
+        np.testing.assert_array_equal(breached, 0)
+        np.testing.assert_array_equal(losses, sum(scenario.assets[a].biz_level for a in ("dns", "app", "web")))
+        np.testing.assert_array_equal(sim.outcome((dos,)), 0)
+
+    def test_fanout_contrast_pairs_before_seed_resampling(self):
+        records = []
+        for offset in (.1, .2, .3):
+            curves = {}
+            for policy, value in ((architecture.FULL, offset), (architecture.NO_DEP, offset + .125)):
+                curves["shared_spof", 8, policy] = dict(aurc=np.full(2, value),
+                                                      aurc_draws=np.full((2, 30), value))
+            records.append(("instance", "Pure-EPSS", curves))
+        tables = architecture.aggregate(records, 30)
+        paired = [r for r in tables["e7_fanout"] if r["statistic"] == "full_minus_no_dep"]
+        self.assertEqual(len(paired), 2)
+        for row in paired:
+            self.assertEqual(row["systems"], 3)
+            for stat in ("mean", "lower_95", "upper_95"):
+                self.assertAlmostEqual(row[stat], -.125)
+
+    def test_controlled_inventory_and_dependency_fanout(self):
+        base = generate(120, 13100)
+        providers = tuple(f"a{index:04}.service" for index in (6, 16, 26, 36))
+        for architecture in ("isolated", "shared_spof", "shared_redundant"):
+            for fanout in (0, 1, 2, 4, 8, 11):
+                raw = generate(120, 13100, architecture=architecture, shared_fanout=fanout)
+                self.assertEqual(raw | {"dependencies": base["dependencies"]}, base)
+                scenario = scenario_from_dict(raw)
+                extra = set(scenario.dependencies) - set(scenario_from_dict(base).dependencies)
+                replicas = {"isolated": 0, "shared_spof": 1, "shared_redundant": 4}[architecture]
+                self.assertEqual(len(extra), 3 * replicas * min(fanout, 12 - replicas))
+                for edge in extra:
+                    self.assertEqual(edge.redundancy_group, f"rg-{edge.dependent}" if replicas == 4 else None)
+                    self.assertIn(edge.prerequisite, providers[:replicas])
+                    self.assertIn(int(edge.dependent[1:5]) // 10, range(replicas, replicas + fanout))
+                    self.assertIn(edge.dependent[-9:], ("3.service", "4.service", "7.service"))
+                    self.assertEqual((edge.rules, edge.mitigation), (("SR", "DR"), .9))
+        for provider in providers:
+            signals = [v for v in base["vulnerabilities"] if v["component"] == provider]
+            self.assertEqual([(v["cve"], v["epss"], v["exploitability"], v["foothold"]) for v in signals],
+                             [("SYN-provider-DoS-A", .26, 3.9, False),
+                              ("SYN-provider-DoS-B", .22, 2.8, False),
+                              ("SYN-provider-RCE", .18, 2.2, True)])
+            self.assertTrue(all("/C:N/I:N/A:H" in v["cvss_vector"] for v in signals[:2]))
+        links = {(e["source"], e["target"]): e for e in base["network"]}
+        for start in range(0, 120, 10):
+            proxy = f"a{start:04}"
+            self.assertTrue(links["EXT", proxy]["forwarding"])
+            self.assertFalse(links["EXT", f"a{start + 1:04}"]["forwarding"])
+            for offset in (2, 6):
+                target = f"a{start + offset:04}"
+                self.assertEqual(links[proxy, target]["exposed_components"], [target + ".service"])
+        for link in base["network"]:
+            if link["source"] != "EXT":
+                self.assertEqual(link["source"][:4], link["target"][:4])
+
+    def test_redundancy_requires_all_providers_and_live_edges(self):
+        raw = generate(50, 7, architecture="shared_redundant", shared_fanout=1)
+        raw["dependencies"] = [e for e in raw["dependencies"] if e.get("redundancy_group")]
+        providers = ("a0006", "a0016", "a0026", "a0036")
+        raw["external_entries"] = list(providers)
+        raw["network"] = [dict(source="EXT", target=p, access=1., mitigation=1., baseline=.1,
+                               exposed_components=[p + ".service"]) for p in providers]
+        scenario = scenario_from_dict(raw)
+        keys = tuple(p + ".service:SYN-provider-DoS-A" for p in providers)
+        sim = self.controlled_simulator(scenario, keys)
+        # The first dependency fails to propagate in half the packed trials.
+        sim.cascade[0] = 0b11110000
+        breached, losses = sim.outcome(())
+        np.testing.assert_array_equal(breached, 0)
+        np.testing.assert_array_equal(losses, [8 + 16] * 4 + [8 + 11] * 4)
+        for patch in keys:
+            np.testing.assert_array_equal(sim.outcome((patch,))[1], 6)
+        np.testing.assert_array_equal(sim.outcome(keys), 0)

@@ -1,8 +1,12 @@
 """Budgeted patch actions and exact local counterfactual evaluation."""
 from dataclasses import dataclass
 import heapq
-from itertools import combinations, pairwise
+from functools import lru_cache
+from itertools import combinations, islice, pairwise
 import math
+
+import networkx as nx
+import numpy as np
 
 from .model import Reduction, RiskState
 from .paths import noisy_or, yen
@@ -93,18 +97,14 @@ class IncrementalEvaluator:
                     index = (self.terminal_edge_targets if edge[1] == target
                              else self.transit_edge_targets)
                     index.setdefault(edge, set()).add(target)
-        self._refresh_active_exploit_assets()
+        self._refresh_active_exploit_edges()
 
-    def _refresh_active_exploit_assets(self):
+    def _refresh_active_exploit_edges(self):
         if self.use_certificate:
-            self.active_exploit_assets = {
-                edge[1] for edge in self.terminal_edge_targets
-            } | {
-                edge[1] for edge in self.transit_edge_targets
-                if edge not in self.model.forwarding_weights
-            }
+            self.active_exploit_edges = set(self.terminal_edge_targets) | (
+                self.transit_edge_targets.keys() - self.model.forwarding_weights.keys())
         else:
-            self.active_exploit_assets = set(self.model.scenario.assets)
+            self.active_exploit_edges = set(self.model.links)
 
     def _update_indexed_paths(self, old_paths_by_target, new_paths_by_target):
         """Incrementally update route-edge indexes for ONLY the targets whose top-k routes changed."""
@@ -125,7 +125,7 @@ class IncrementalEvaluator:
                     index = (self.terminal_edge_targets if edge[1] == target
                              else self.transit_edge_targets)
                     index.setdefault(edge, set()).add(target)
-        self._refresh_active_exploit_assets()
+        self._refresh_active_exploit_edges()
 
     def carries_exploit(self, edge):
         """Whether edge lies on a current top-k route whose weight follows its asset's exploits."""
@@ -155,24 +155,22 @@ class IncrementalEvaluator:
         model, state = self.model, self.state
         new = frozenset(patches) - state.patched
         model.validate_patches(new)
-        affected_assets = {model.scenario.vulnerabilities[v].asset for v in new if v in model.exploit_values}
+        candidate_edges = sorted({edge for key in new for edge in model.instance_edges.get(key, ())})
         exploits, weights, transit_weights, paths, exposure = {}, {}, {}, {}, {}
         patched = state.patched | new
-        for asset in sorted(affected_assets):
-            available = model.asset_exploit(asset, patched)
-            for pair in model.incoming.get(asset, ()):
-                link = model.links[pair]
-                updated = model.edge_strength(link, available)
-                if updated == state.exploits[pair]:
-                    continue
-                exploits[pair] = updated
-                weight = -math.log(model.edge_probability(link, updated))
-                if weight == state.weights[pair]:
-                    continue
-                weights[pair] = weight
-                transit = model.transit_weight(pair, weight)
-                if transit != state.transit_weights[pair]:
-                    transit_weights[pair] = transit
+        for pair in candidate_edges:
+            link = model.links[pair]
+            updated = model.edge_strength(link, model.edge_exploit(pair, patched))
+            if updated == state.exploits[pair]:
+                continue
+            exploits[pair] = updated
+            weight = -math.log(model.edge_probability(link, updated))
+            if weight == state.weights[pair]:
+                continue
+            weights[pair] = weight
+            transit = model.transit_weight(pair, weight)
+            if transit != state.transit_weights[pair]:
+                transit_weights[pair] = transit
         for target in sorted(self._affected_targets(weights, transit_weights)):
             paths[target] = self._routes(target, weights, transit_weights)
             exposure[target] = noisy_or(paths[target])
@@ -181,25 +179,17 @@ class IncrementalEvaluator:
     def marginal(self, patches):
         model, state = self.model, self.state
         vulns = model.scenario.vulnerabilities
-        if self.use_certificate:
-            new = [key for key in patches if key not in state.patched]
-            for key in new:
-                if key not in vulns:
-                    model.validate_patches(frozenset(patches))
-            if not any(key in model.exploit_values and vulns[key].asset in self.active_exploit_assets
-                       for key in new):
-                keys = sorted(set(new))
-                crit = model.criticality
-                mix = model.config.network_mix
-                direct = math.fsum(crit[vulns[key].asset] * model.risks[key].direct for key in keys)
-                indirect = math.fsum(crit[vulns[key].asset] * model.risks[key].indirect for key in keys)
-                return Reduction((1 - mix) * direct, (1 - mix) * indirect, 0.0)
-        effect = self._changes(patches)
-        keys = sorted(effect.new)
+        new = frozenset(patches) - state.patched
+        model.validate_patches(new)
         crit = model.criticality
         mix = model.config.network_mix
-        direct = math.fsum(crit[vulns[key].asset] * model.risks[key].direct for key in keys)
-        indirect = math.fsum(crit[vulns[key].asset] * model.risks[key].indirect for key in keys)
+        direct = math.fsum(crit[vulns[key].asset] * model.risks[key].direct for key in new)
+        indirect = math.fsum(crit[vulns[key].asset] * model.risks[key].indirect for key in new)
+        if self.use_certificate and not any(
+                edge in self.active_exploit_edges for key in new
+                for edge in model.instance_edges.get(key, ())):
+            return Reduction((1 - mix) * direct, (1 - mix) * indirect, 0.0)
+        effect = self._changes(new)
         network = math.fsum(crit[target] * (state.exposure[target] - value)
                             for target, value in effect.exposure.items())
         return Reduction((1 - mix) * direct, (1 - mix) * indirect, mix * model.phi * network)
@@ -235,34 +225,27 @@ def static_order(model, actions):
     return tuple(sorted(actions, key=lambda a: (-scores[a.id], a.id)))
 
 
-def _bundle_for_asset(evaluator, asset, by_instance):
-    """Return the joint action tuple clearing the top exploit tie/pair on asset, if any."""
+def _bundle_for_edge(evaluator, edge, by_instance):
+    """Clear the two largest remaining alternatives on this particular link."""
+    if not evaluator.carries_exploit(edge):
+        return None
     model = evaluator.model
-    keys = model.network_instances.get(asset, ())
-    if len(keys) < 2:
+    active = (key for key in model.edge_instances[edge] if key not in evaluator.state.patched)
+    first, second = next(active, None), next(active, None)
+    if second is None or model.exploit_values[second] <= model.links[edge].baseline:
         return None
-    relevant = [edge for edge in model.incoming.get(asset, ()) if evaluator.carries_exploit(edge)]
-    if not relevant:
+    if first not in by_instance or second not in by_instance:
         return None
-    active = sorted((key for key in keys if key not in evaluator.state.patched),
-                    key=lambda key: (-model.exploit_values[key], key))
-    if len(active) < 2 or model.exploit_values[active[1]] <= min(
-            model.links[edge].baseline for edge in relevant):
-        return None
-    second_value = model.exploit_values[active[1]]
-    portfolio = [key for key in active if model.exploit_values[key] >= second_value]
-    if any(key not in by_instance for key in portfolio):
-        return None
-    pair = tuple(sorted({by_instance[key] for key in portfolio}, key=lambda action: action.id))
-    return pair if len(pair) >= 2 else None
+    pair = {by_instance[first], by_instance[second]}
+    return tuple(sorted(pair, key=lambda a: a.id)) if len(pair) == 2 else None
 
 
 def _edge_bundles(evaluator, actions):
     """Group actions clearing the two largest eligible target exploit alternatives."""
     by_instance = {key: action for action in actions for key in action.instances}
     seen = set()
-    for asset in evaluator.model.network_instances:
-        pair = _bundle_for_asset(evaluator, asset, by_instance)
+    for edge in sorted(evaluator.active_exploit_edges):
+        pair = _bundle_for_edge(evaluator, edge, by_instance)
         if pair is not None and pair not in seen:
             seen.add(pair)
             yield pair
@@ -279,15 +262,6 @@ def _step_candidates(evaluator, actions, room, synergy):
             if _cost(bundle) <= room:
                 candidates.append(bundle)
     return candidates
-
-
-def _target_exploit_assets(model, paths_for_target, target):
-    assets = set()
-    for path, _ in paths_for_target:
-        for edge in pairwise(path):
-            if edge[1] == target or edge not in model.forwarding_weights:
-                assets.add(edge[1])
-    return assets
 
 
 def _naive_ratio_extend(evaluator, remaining, available_budget, synergy):
@@ -328,17 +302,11 @@ def _ratio_extend(evaluator, remaining, available_budget, synergy):
         return _naive_ratio_extend(evaluator, remaining, available_budget, synergy)
 
     model = evaluator.model
-    vulns = model.scenario.vulnerabilities
     open_actions = {action.id: action for action in remaining}
-    actions_on_asset = {}
-    for action in remaining:
-        for key in action.instances:
-            if key in model.exploit_values:
-                actions_on_asset.setdefault(vulns[key].asset, set()).add(action)
-    target_route_assets = {
-        target: _target_exploit_assets(model, evaluator.state.paths[target], target)
-        for target in model.targets
-    }
+    actions_by_edge = {}
+    for key, action in by_instance.items():
+        for edge in model.instance_edges.get(key, ()):
+            actions_by_edge.setdefault(edge, set()).add(action)
     version = {}
     heap = []
     active_bundles = {}
@@ -353,23 +321,30 @@ def _ratio_extend(evaluator, remaining, available_budget, synergy):
         ratio = evaluator.marginal(_patches(candidate)).total / cost
         heapq.heappush(heap, (-ratio, ids, ver, candidate, cost))
 
-    def refresh_bundle(asset):
-        previous = active_bundles.pop(asset, None)
-        if previous is not None:
-            old_ids = _ids(previous)
-            version[old_ids] = version.get(old_ids, 0) + 1
-        pair = _bundle_for_asset(evaluator, asset, by_instance)
-        if pair is not None and all(a.id in open_actions and a.cost <= available_budget for a in pair):
-            if _cost(pair) <= available_budget:
-                active_bundles[asset] = pair
+    def refresh_bundles(edges):
+        # One action pair can be supported by several links. Remove it only
+        # after checking every changed link, retaining any unchanged support.
+        changed = set()
+        for edge in edges:
+            previous = active_bundles.pop(edge, None)
+            if previous:
+                changed.add(previous)
+            pair = _bundle_for_edge(evaluator, edge, by_instance)
+            if pair and _cost(pair) <= available_budget:
+                active_bundles[edge] = pair
+                changed.add(pair)
+        supported = set(active_bundles.values())
+        for pair in changed:
+            if pair in supported:
                 push(pair)
+            else:
+                ids = _ids(pair)
+                version[ids] = version.get(ids, 0) + 1
 
     for action in remaining:
         push((action,))
     if synergy:
-        for asset in sorted(evaluator.active_exploit_assets):
-            if asset in model.network_instances:
-                refresh_bundle(asset)
+        refresh_bundles(evaluator.active_exploit_edges)
 
     added = []
     while available_budget > 0 and heap:
@@ -396,32 +371,23 @@ def _ratio_extend(evaluator, remaining, available_budget, synergy):
         if available_budget <= 0:
             break
 
-        dirty_assets = {vulns[v].asset for v in effect.new}
-        changed_edges = set(effect.weights) | set(effect.transit_weights)
-        dirty_targets = set()
-        for edge in changed_edges:
-            dirty_targets.update(model.ancestral_targets.get(edge, ()))
+        # Even an off-route change can change the replacement path for a
+        # subsequent patch. Include every ancestor edge of affected targets.
+        dirty_edges = {edge for key in effect.new for edge in model.instance_edges.get(key, ())}
+        dirty_targets = {target for edge in effect.weights
+                         for target in model.ancestral_targets.get(edge, ())
+                         if target == edge[1] or edge in effect.transit_weights}
         for target in dirty_targets:
-            old_assets = target_route_assets[target]
-            if target in effect.paths:
-                new_assets = _target_exploit_assets(model, effect.paths[target], target)
-                target_route_assets[target] = new_assets
-            else:
-                new_assets = old_assets
-            dirty_assets.update(old_assets)
-            dirty_assets.update(new_assets)
-
-        dirty_singles = set()
-        for asset in dirty_assets:
-            for action in actions_on_asset.get(asset, ()):
-                if action.id in open_actions:
-                    dirty_singles.add(action)
-        for action in sorted(dirty_singles, key=lambda a: a.id):
+            dirty_edges.update(model.target_edges[target])
+        dirty = {a for edge in dirty_edges for a in actions_by_edge.get(edge, ())
+                 if a.id in open_actions}
+        for action in dirty:
             push((action,))
         if synergy:
-            for asset in sorted(dirty_assets):
-                if asset in model.network_instances:
-                    refresh_bundle(asset)
+            # A custom action may also participate in a pair on another edge.
+            dirty_edges.update(edge for a in dirty for key in a.instances
+                               for edge in model.instance_edges.get(key, ()))
+            refresh_bundles(dirty_edges)
     return tuple(added)
 
 
@@ -513,11 +479,16 @@ def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=T
     remaining = [action for action in actions if not action.instances <= evaluator.state.patched]
     if available_budget <= 0 or not remaining:
         return selected
+    if _cost(remaining) <= available_budget:
+        # Monotonicity makes the entire remaining set optimal at this ceiling.
+        evaluator.apply(_patches(remaining))
+        return selected + tuple(sorted(remaining, key=lambda action: action.id))
     extensions = [_ratio_extend(evaluator.fork(evaluator.state), remaining, available_budget, synergy)]
     has_non_unit_cost = any(action.cost != 1 for action in remaining)
     if guard and (synergy or has_non_unit_cost):
         extensions.append(_best_step(evaluator, remaining, available_budget, synergy))
-        if len(remaining) <= EXHAUSTIVE_INVENTORY or available_budget <= TAIL_BEAM_BUDGET:
+        if ((len(remaining) <= EXHAUSTIVE_INVENTORY and available_budget <= 30)
+                or available_budget <= TAIL_BEAM_BUDGET):
             extensions.append(_bucketed_beam_extend(evaluator, remaining, available_budget, synergy=synergy))
         else:
             prefix_fork = evaluator.fork(evaluator.state)
@@ -565,24 +536,238 @@ def ordered_extend(order, budget, used=()):
     return tuple(selected)
 
 
+_TOL = 1e-12
+
+
+def _offer(table, cost, gain, mask):
+    """Best at exactly this cost. Larger masks prefer earlier action IDs.
+
+    Costs are positive, so two distinct equal-cost portfolios cannot be
+    prefixes of each other in sorted ID order.
+    """
+    old = table.get(cost)
+    if (old is None or gain > old[0] + _TOL or
+            (abs(gain - old[0]) <= _TOL and mask > old[1])):
+        table[cost] = gain, mask
+
+
+def _convolve(left, right, cap):
+    combined = {}
+    for c, (gain, mask) in left.items():
+        for d, (extra, other) in right.items():
+            if c + d <= cap:
+                _offer(combined, c + d, gain + extra, mask | other)
+    return combined
+
+
+def _threshold_states(orders, items, cap):
+    """Partition subsets by the first surviving alternative on every active link.
+
+    For each edge, the cleared prefix is mandatory and its next action is
+    forbidden. All other actions are optional. Sharing these decisions between
+    edges also handles bundles covering several components or pods.
+    """
+    def visit(i, required, forbidden, cost, gain):
+        if i == len(orders):
+            yield required, forbidden, cost, gain
+            return
+        for bit in orders[i]:
+            if required & bit:
+                continue
+            yield from visit(i + 1, required, forbidden | bit, cost, gain)
+            if forbidden & bit:
+                return
+            price, value = items[bit]
+            cost += price
+            if cost > cap:
+                return
+            gain += value
+            required |= bit
+        yield from visit(i + 1, required, forbidden, cost, gain)
+
+    return visit(0, 0, 0, 0, 0.)
+
+
+def _network_drops(model, targets, alternatives, masks):
+    """Evaluate a batch of residual vectors. On small pods all simple paths
+    fit in memory, so select the k shortest per column. Fall back to the
+    model's Yen implementation for targets with many simple paths.
+    """
+    weights = {}
+    for edge, choices in alternatives.items():
+        link = model.links[edge]
+        def weight(x):
+            return -math.log(model.edge_probability(link, x))
+
+        values = np.full(len(masks), weight(link.baseline))
+        for bit, value in reversed(choices):
+            if bit:
+                values[(masks & bit) == 0] = weight(value)
+            else:
+                values.fill(weight(value))
+        weights[edge] = values
+
+    drops = np.zeros(len(masks))
+    for target in targets:
+        local = {e: model.forwarding_weights[e] if e[1] != target and e in model.forwarding_weights
+                 else weights.get(e, model.initial.weights[e]) for e in model.target_edges[target]}
+        if not any(isinstance(w, np.ndarray) for w in local.values()):
+            continue
+        paths = list(islice(nx.all_simple_paths(nx.DiGraph(model.target_graphs[target]), EXT, target), 65))
+        if len(paths) > 64:
+            columns = [np.broadcast_to(w, len(masks)) for w in local.values()]
+            exposure = np.array([noisy_or(model._cached_paths(target, vector))
+                                 for vector in zip(*columns)])
+        else:
+            distances = np.empty((len(paths), len(masks)))
+            for i, path in enumerate(paths):
+                distances[i] = sum(local[e] for e in pairwise(path))
+            k = min(model.config.k, len(paths))
+            distances.partition(k - 1, axis=0)
+            with np.errstate(divide="ignore"):
+                exposure = -np.expm1(np.log1p(-np.exp(-distances[:k])).sum(axis=0))
+        drops += model.criticality[target] * (model.initial.exposure[target] - exposure)
+    return drops * (model.config.network_mix * model.phi)
+
+
+def _pod_table(model, targets, actions, cap):
+    mix = model.config.network_mix
+    vulns = model.scenario.vulnerabilities
+    items, owner = {}, {}
+    for i, action in enumerate(actions):
+        bit = 1 << i
+        items[bit] = action.cost, (1 - mix) * math.fsum(
+            model.criticality[vulns[v].asset] * (model.risks[v].direct + model.risks[v].indirect)
+            for v in action.instances)
+        for v in action.instances:
+            owner[v] = bit
+
+    edges = {e for t in targets for e in model.target_edges[t]
+             if mix and (e[1] == t or e not in model.forwarding_weights)}
+    alternatives, orders = {}, {}
+    critical = 0
+    for e in sorted(edges):
+        choices = {}
+        for v in model.edge_instances[e]:
+            value = model.exploit_values[v]
+            if value <= model.links[e].baseline:
+                break
+            bit = owner.get(v, 0)
+            choices.setdefault(bit, value)
+            if not bit:  # An unpatchable alternative sets a permanent floor.
+                break
+            critical |= bit
+        order = tuple(b for b in choices if b)
+        if order:
+            orders[order] = None
+            alternatives[e] = tuple(choices.items())
+
+    def add_item(table, bit):
+        cost, gain = items[bit]
+        updated = table.copy()
+        for spent, (value, selected) in table.items():
+            if spent + cost <= cap:
+                _offer(updated, spent + cost, value + gain, selected | bit)
+        return updated
+
+    free = {0: (0., 0)}
+    for bit in items:
+        if not bit & critical:
+            free = add_item(free, bit)
+    if not critical:
+        return free
+
+    @lru_cache(maxsize=4096)
+    def optional(mask):
+        if not mask:
+            return {0: (0., 0)}
+        bit = mask & -mask
+        return add_item(optional(mask ^ bit), bit)
+
+    best = {}
+    states = _threshold_states(tuple(orders), items, cap)
+    while batch := list(islice(states, 16384)):
+        masks = np.array([s[0] for s in batch], dtype=np.uint64 if len(items) <= 64 else object)
+        drops = _network_drops(model, targets, alternatives, masks).tolist()
+        for (required, forbidden, cost, gain), drop in zip(batch, drops, strict=True):
+            for price, (value, extra) in optional(critical & ~(required | forbidden)).items():
+                if cost + price <= cap:
+                    _offer(best, cost + price, gain + drop + value, required | extra)
+    optional.cache_clear()
+    return _convolve(best, free, cap)
+
+
+def exact_oracle_portfolios(model, actions, budgets):
+    """Exact independent optima for disjoint positive-integer-cost actions.
+
+    Removing EXT separates network terms. Cross-pod dependencies only affect
+    frozen local coefficients. Merge pods linked by custom indivisible actions
+    before convolving the attainable exact-cost tables.
+    """
+    ceilings = sorted(set(budgets))
+    if any(b < 0 for b in ceilings):
+        raise ValueError("Budgets must be nonnegative")
+    if not ceilings:
+        return {}
+    actions = tuple(sorted(actions, key=lambda a: a.id, reverse=True))
+    graph = model.network_graph.copy()
+    graph.remove_node(EXT)
+    owners, seen = {}, set()
+    for action in actions:
+        if type(action.cost) is not int or action.cost <= 0:
+            raise ValueError("Expected positive integer costs")
+        model.validate_patches(action.instances)
+        if seen.intersection(action.instances) or action.id in owners:
+            raise ValueError("Expected disjoint actions with unique IDs")
+        seen.update(action.instances)
+        assets = sorted({model.scenario.vulnerabilities[v].asset for v in action.instances})
+        if assets:
+            graph.add_edges_from(pairwise(assets))
+        owners[action.id] = assets[0] if assets else next(iter(graph))
+    cap = min(ceilings[-1], _cost(actions))
+    table = {0: (0., 0)}
+    for pod in nx.weakly_connected_components(graph):
+        indices = [i for i, a in enumerate(actions) if owners[a.id] in pod and a.cost <= cap]
+        if not indices:
+            continue
+        local = [actions[i] for i in indices]
+        targets = tuple(t for t in model.targets if t in pod)
+        values = _pod_table(model, targets, local, cap)
+        lifted = {c: (gain, sum(1 << i for j, i in enumerate(indices) if mask & (1 << j)))
+                  for c, (gain, mask) in values.items()}
+        table = _convolve(table, lifted, cap)
+    result = {}
+    for budget in ceilings:
+        peak = max(gain for c, (gain, _) in table.items() if c <= budget)
+        spent = min(c for c, (gain, _) in table.items() if c <= budget and gain >= peak - _TOL)
+        mask = table[spent][1]
+        result[budget] = tuple(a for i, a in reversed(list(enumerate(actions))) if mask & (1 << i))
+    return result
+
+
 def oracle_portfolios(model, actions, budgets, limit=16):
     """Exact system-index optimum on small inventories, independent at each budget."""
     if len(actions) > limit:
         raise ValueError(f"Exact enumeration limited to {limit} actions")
     ceilings = tuple(sorted(set(budgets)))
-    best = {budget: (0.0, (), ()) for budget in ceilings}
+    if not ceilings:
+        return {}
+    actions = sorted(actions, key=lambda a: a.id)
+    best = {budget: (0.0, 0, (), ()) for budget in ceilings}
     evaluator = IncrementalEvaluator(model)
     for length in range(1, len(actions) + 1):
         for subset in combinations(actions, length):
-            cost = sum(action.cost for action in subset)
+            cost = _cost(subset)
             if cost > ceilings[-1]:
                 continue
-            keys = frozenset().union(*(action.instances for action in subset))
-            record = (-evaluator.marginal(keys).total, tuple(a.id for a in subset), subset)
+            gain = evaluator.marginal(_patches(subset)).total
+            ids = _ids(subset)
             for budget in ceilings:
-                if cost <= budget and record[:2] < best[budget][:2]:
-                    best[budget] = record
-    return {budget: record[2] for budget, record in best.items()}
+                old, spent, keys, _ = best[budget]
+                if cost <= budget and (gain > old + _TOL or
+                        (abs(gain - old) <= _TOL and (cost, ids) < (spent, keys))):
+                    best[budget] = gain, cost, ids, subset
+    return {budget: record[3] for budget, record in best.items()}
 
 
 def nested_oracle_portfolios(model, actions, budgets, limit=16):

@@ -292,7 +292,8 @@
       "kev": false,
       "active_exploitation": false,
       "exploit_exists": true,
-      "reported_products": []
+      "reported_products": [],
+      "foothold": false
     },
     {
       "id": "web.os:CVE-2020-25719",
@@ -331,7 +332,8 @@
         "redhat:enterprise_linux_server_update_services_for_sap_solutions",
         "redhat:enterprise_linux_workstation",
         "samba:samba"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "web.os:CVE-2021-3156",
@@ -377,7 +379,8 @@
         "synology:diskstation_manager_unified_controller",
         "synology:skynas_firmware",
         "synology:vs960hd_firmware"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "web.http:CVE-2021-41773",
@@ -403,7 +406,8 @@
         "fedoraproject:fedora",
         "netapp:cloud_backup",
         "oracle:instantis_enterprisetrack"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "web.tomcat:CVE-2020-1938",
@@ -446,7 +450,8 @@
         "oracle:siebel_ui_framework",
         "oracle:transportation_management",
         "oracle:workload_manager"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "web.tomcat:CVE-2024-21733",
@@ -469,7 +474,8 @@
       "exploit_exists": false,
       "reported_products": [
         "apache:tomcat"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "web.tomcat:CVE-2023-46589",
@@ -492,7 +498,8 @@
       "exploit_exists": false,
       "reported_products": [
         "apache:tomcat"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "web.tomcat:CVE-2023-41080",
@@ -516,7 +523,8 @@
       "reported_products": [
         "apache:tomcat",
         "debian:debian_linux"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "web.tomcat:CVE-2019-0221",
@@ -539,7 +547,8 @@
       "exploit_exists": false,
       "reported_products": [
         "apache:tomcat"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "dns.os:CVE-2023-51385",
@@ -563,7 +572,8 @@
       "reported_products": [
         "debian:debian_linux",
         "openbsd:openssh"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "dns.os:CVE-2023-44487",
@@ -584,7 +594,8 @@
       "kev": true,
       "active_exploitation": true,
       "exploit_exists": true,
-      "reported_products": []
+      "reported_products": [],
+      "foothold": false
     },
     {
       "id": "dns.os:CVE-2023-43641",
@@ -609,7 +620,8 @@
         "debian:debian_linux",
         "fedoraproject:fedora",
         "lipnitsk:libcue"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "dns.bind:CVE-2020-8625",
@@ -638,7 +650,8 @@
         "netapp:a250_firmware",
         "netapp:cloud_backup",
         "siemens:sinec_infrastructure_network_services"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "dns.bind:CVE-2020-8616",
@@ -662,7 +675,8 @@
       "reported_products": [
         "debian:debian_linux",
         "isc:bind"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "dns.bind:CVE-2021-25215",
@@ -700,7 +714,8 @@
         "netapp:h700s_firmware",
         "oracle:tekelec_platform_distribution",
         "siemens:sinec_infrastructure_network_services"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "app.os:CVE-2024-6387",
@@ -742,7 +757,8 @@
         "redhat:enterprise_linux_server_aus",
         "redhat:openshift_container_platform",
         "suse:linux_enterprise_micro"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "app.os:CVE-2023-47272",
@@ -767,7 +783,8 @@
         "debian:debian_linux",
         "fedoraproject:fedora",
         "roundcube:webmail"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "app.weblogic:CVE-2023-21839",
@@ -790,7 +807,8 @@
       "exploit_exists": true,
       "reported_products": [
         "oracle:weblogic_server"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "app.weblogic:CVE-2022-22965",
@@ -850,7 +868,8 @@
         "veritas:netbackup_flex_scale_appliance",
         "veritas:netbackup_virtual_appliance",
         "vmware:spring_framework"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "app.weblogic:CVE-2024-20986",
@@ -871,7 +890,8 @@
       "kev": false,
       "active_exploitation": false,
       "exploit_exists": false,
-      "reported_products": []
+      "reported_products": [],
+      "foothold": false
     },
     {
       "id": "app.jre:CVE-2021-2163",
@@ -904,7 +924,8 @@
         "oracle:jdk",
         "oracle:jre",
         "oracle:openjdk"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "app.jre:CVE-2021-2161",
@@ -938,7 +959,8 @@
         "oracle:jdk",
         "oracle:jre",
         "oracle:openjdk"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "app.http:CVE-2021-41773",
@@ -964,7 +986,8 @@
         "fedoraproject:fedora",
         "netapp:cloud_backup",
         "oracle:instantis_enterprisetrack"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "db.os:CVE-2021-26414",
@@ -996,7 +1019,8 @@
         "microsoft:windows_server_2016",
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "db.os:CVE-2024-21338",
@@ -1027,7 +1051,8 @@
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022",
         "microsoft:windows_server_2022_23h2"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "db.os:CVE-2023-36884",
@@ -1061,7 +1086,8 @@
         "microsoft:windows_server_2016",
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "db.os:CVE-2023-36028",
@@ -1094,7 +1120,8 @@
         "microsoft:windows_server_2016",
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "db.sql:CVE-2023-38169",
@@ -1119,7 +1146,8 @@
         "microsoft:odbc_driver_for_sql_server",
         "microsoft:ole_db_driver_for_sql_server",
         "microsoft:sql_server"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "db.sql:CVE-2023-36728",
@@ -1144,7 +1172,8 @@
         "microsoft:odbc_driver_for_sql_server",
         "microsoft:ole_db_driver_for_sql_server",
         "microsoft:sql_server"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "db.backup:CVE-2021-35971",
@@ -1167,7 +1196,8 @@
       "exploit_exists": false,
       "reported_products": [
         "veeam:veeam_backup_\\&_replication"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "ftp.os:CVE-2022-34918",
@@ -1197,7 +1227,8 @@
         "netapp:h410s_firmware",
         "netapp:h500s_firmware",
         "netapp:h700s_firmware"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "ftp.os:CVE-2023-1523",
@@ -1221,7 +1252,8 @@
       "reported_products": [
         "canonical:snapd",
         "canonical:ubuntu_linux"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "ftp.os:CVE-2022-29581",
@@ -1254,7 +1286,8 @@
         "netapp:h500s_firmware",
         "netapp:h700e_firmware",
         "netapp:h700s_firmware"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "ftp.ftp:CVE-2020-26299",
@@ -1277,7 +1310,8 @@
       "exploit_exists": true,
       "reported_products": [
         "ftp-srv_project:ftp-srv"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "ftp.ftp:CVE-2020-15152",
@@ -1300,7 +1334,8 @@
       "exploit_exists": false,
       "reported_products": [
         "ftp-srv_project:ftp-srv"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "admin.os:CVE-2021-26414",
@@ -1332,7 +1367,8 @@
         "microsoft:windows_server_2016",
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "admin.os:CVE-2024-21338",
@@ -1363,7 +1399,8 @@
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022",
         "microsoft:windows_server_2022_23h2"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "admin.os:CVE-2023-36884",
@@ -1397,7 +1434,8 @@
         "microsoft:windows_server_2016",
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "admin.os:CVE-2023-36028",
@@ -1430,7 +1468,8 @@
         "microsoft:windows_server_2016",
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "admin.monitor:CVE-2021-25296",
@@ -1451,7 +1490,8 @@
       "kev": true,
       "active_exploitation": true,
       "exploit_exists": true,
-      "reported_products": []
+      "reported_products": [],
+      "foothold": true
     },
     {
       "id": "admin.monitor:CVE-2023-51072",
@@ -1474,7 +1514,8 @@
       "exploit_exists": false,
       "reported_products": [
         "nagios:nagios_xi"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "admin.monitor:CVE-2023-40933",
@@ -1497,7 +1538,8 @@
       "exploit_exists": false,
       "reported_products": [
         "nagios:nagios_xi"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "admin.logs:CVE-2023-32707",
@@ -1521,7 +1563,8 @@
       "reported_products": [
         "splunk:splunk",
         "splunk:splunk_cloud_platform"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "admin.logs:CVE-2023-40598",
@@ -1545,7 +1588,8 @@
       "reported_products": [
         "splunk:splunk",
         "splunk:splunk_cloud_platform"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "admin.logs:CVE-2023-32706",
@@ -1569,7 +1613,8 @@
       "reported_products": [
         "splunk:splunk",
         "splunk:splunk_cloud_platform"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "user.os:CVE-2024-30051",
@@ -1602,7 +1647,8 @@
         "microsoft:windows_server_2016",
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "user.os:CVE-2024-29988",
@@ -1631,7 +1677,8 @@
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022",
         "microsoft:windows_server_2022_23h2"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "user.os:CVE-2024-26169",
@@ -1667,7 +1714,8 @@
         "microsoft:windows_server_2019",
         "microsoft:windows_server_2022",
         "microsoft:windows_server_2022_23h2"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "user.office:CVE-2024-38021",
@@ -1692,7 +1740,8 @@
         "microsoft:365_apps",
         "microsoft:office",
         "microsoft:office_long_term_servicing_channel"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "user.office:CVE-2023-35311",
@@ -1718,7 +1767,8 @@
         "microsoft:office",
         "microsoft:office_long_term_servicing_channel",
         "microsoft:outlook"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "user.office:CVE-2021-38646",
@@ -1742,7 +1792,8 @@
       "reported_products": [
         "microsoft:365_apps",
         "microsoft:office"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "user.browser:CVE-2024-5839",
@@ -1766,7 +1817,8 @@
       "reported_products": [
         "fedoraproject:fedora",
         "google:chrome"
-      ]
+      ],
+      "foothold": true
     },
     {
       "id": "fw_ext.asa:CVE-2020-3187",
@@ -1787,7 +1839,8 @@
       "kev": false,
       "active_exploitation": false,
       "exploit_exists": true,
-      "reported_products": []
+      "reported_products": [],
+      "foothold": false
     },
     {
       "id": "fw_int.pfsense:CVE-2023-42327",
@@ -1810,7 +1863,8 @@
       "exploit_exists": true,
       "reported_products": [
         "netgate:pfsense"
-      ]
+      ],
+      "foothold": false
     },
     {
       "id": "fw_int.pfsense:CVE-2023-48123",
@@ -1834,7 +1888,8 @@
       "reported_products": [
         "netgate:pfsense",
         "netgate:pfsense_plus"
-      ]
+      ],
+      "foothold": false
     }
   ],
   "dependencies": [
@@ -2095,7 +2150,11 @@
       "access": 0.95,
       "mitigation": 0.9,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "web.http",
+        "web.tomcat"
+      ]
     },
     {
       "source": "web",
@@ -2111,7 +2170,11 @@
       "access": 0.95,
       "mitigation": 0.9,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "dns.bind",
+        "dns.pdns"
+      ]
     },
     {
       "source": "dns",
@@ -2127,7 +2190,12 @@
       "access": 0.92,
       "mitigation": 0.9,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "app.http",
+        "app.weblogic",
+        "app.os"
+      ]
     },
     {
       "source": "fw_int",
@@ -2135,7 +2203,12 @@
       "access": 0.92,
       "mitigation": 0.9,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "user.os",
+        "user.browser",
+        "user.office"
+      ]
     },
     {
       "source": "app",
@@ -2143,7 +2216,10 @@
       "access": 0.93,
       "mitigation": 0.92,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "db.sql"
+      ]
     },
     {
       "source": "app",
@@ -2151,7 +2227,10 @@
       "access": 0.93,
       "mitigation": 0.92,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "ftp.ftp"
+      ]
     },
     {
       "source": "app",
@@ -2159,7 +2238,11 @@
       "access": 0.93,
       "mitigation": 0.92,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "admin.monitor",
+        "admin.logs"
+      ]
     },
     {
       "source": "app",
@@ -2167,7 +2250,11 @@
       "access": 0.93,
       "mitigation": 0.92,
       "baseline": 0.04,
-      "forwarding": false
+      "forwarding": false,
+      "exposed_components": [
+        "dns.bind",
+        "dns.pdns"
+      ]
     },
     {
       "source": "user",

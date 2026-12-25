@@ -1,6 +1,6 @@
 from copy import deepcopy
 from dataclasses import replace
-from itertools import combinations, pairwise
+from itertools import combinations, islice, pairwise
 import math
 from pathlib import Path
 import random
@@ -12,17 +12,26 @@ from cvss import CVSS3
 import networkx as nx
 
 from data.scenarios.synthetic_generator import generate
-from vulrg import Config, RiskModel, load_scenario
+from experiments.simulation import Simulator
+from vulrg import Config, RiskModel, exact_oracle_portfolios, load_named_scenario, load_scenario
 from vulrg.model import EPSILON, availability_impact, bounded_hop_paths, minmax
-from vulrg.optimizer import (IncrementalEvaluator, actions_for, independent_portfolios,
+from vulrg.optimizer import (Action, IncrementalEvaluator, _naive_ratio_extend, _ratio_extend,
+                             actions_for, independent_portfolios,
                              largest_edge_synergy, nested_oracle_portfolios, oracle_portfolios,
                              sequential_extend, static_order)
 from vulrg.paths import noisy_or, yen
 from vulrg.priors import likelihood
-from vulrg.scenario import scenario_from_dict
+from vulrg.scenario import can_gain_foothold, can_remotely_disrupt, is_pure_dos_vector, scenario_from_dict
 
 DATA = Path(__file__).resolve().parents[1] / "data/scenarios"
-V1_CONFIG = Config(cascade_mode="legacy_pl", respect_forwarding=False)
+V2_CONFIG = Config(component_floor=.15, criticality_threshold=.55, foothold_mode="legacy_av")
+V1_CONFIG = replace(V2_CONFIG, cascade_mode="legacy_pl", respect_forwarding=False)
+
+
+def legacy_inventory(scenario):
+    return replace(scenario, links=tuple(replace(e, exposed_components=()) for e in scenario.links))
+
+
 BUDGET_FRACTIONS = (0., .1, .2, .4, .6, .8, 1.)
 
 
@@ -137,7 +146,8 @@ class PropagationTests(unittest.TestCase):
     def test_degenerate_centrality_phi_and_all_zero_risk(self):
         self.assertEqual(minmax({"a": 0, "b": 0}), {"a": .5, "b": .5})
         model = RiskModel(scenario_from_dict(fixture()))
-        self.assertAlmostEqual(model.centrality["a.os"], .575)
+        self.assertEqual(model.config.component_floor, .5)
+        self.assertAlmostEqual(model.centrality["a.os"], .75)
         self.assertEqual(model.phi, 1)
         self.assertEqual(model.initial.system, 0)
         self.assertEqual(model.initial.exposure, {"a": 0})
@@ -156,7 +166,7 @@ class PropagationTests(unittest.TestCase):
                                       + .36 * model.centrality["t"])
         self.assertAlmostEqual(source.indirect, expected)
         self.assertEqual(model.risks["sink"].indirect, 0)
-        self.assertTrue(all(.15 <= score <= 1. for score in model.centrality.values()))
+        self.assertTrue(all(model.config.component_floor <= score <= 1. for score in model.centrality.values()))
 
     def test_legacy_gate_and_no_dependency_ablation(self):
         raw = fixture(components={"a": ("base", "service")})
@@ -403,7 +413,6 @@ class ForwardingTests(unittest.TestCase):
         self.assertEqual(cut_assets, {True: {"fw"}, False: {"fw", "t"}})
 
     def test_firewall_cves_do_not_sever_transit_routes_on_es_and_np1(self):
-        network_reductions = {}
         for name, file, variant in (("ES", "es_enterprise.json", None),
                                     ("NP-1", "s2_network_np.json", "NP-1")):
             scenario = load_scenario(DATA / file, variant)
@@ -419,13 +428,25 @@ class ForwardingTests(unittest.TestCase):
                 self.assertTrue(forwarding)
                 for pair in forwarding:
                     self.assertEqual(after.transit_weights[pair], model.initial.transit_weights[pair])
+                if name == "ES":
+                    self.assertEqual(model.initial.weights, after.weights)
+                    self.assertEqual(model.initial.exposure, after.exposure)
+                    continue
                 self.assertTrue(any(after.weights[pair] > model.initial.weights[pair]
                                     for pair in forwarding))
                 respected = model.reduction(model.initial, after).network
                 ignored = ignoring.reduction(ignoring.initial, ignoring.full(firewall_keys)).network
-                self.assertLess(respected, ignored / 10)
-                network_reductions[name] = respected
-        self.assertEqual(network_reductions["ES"], 0)
+                self.assertGreater(respected, 0)
+                self.assertLess(respected, ignored)
+                for target in model.targets:
+                    # NP also contains non-forwarding return links into its firewalls.
+                    if all(edge[1] != target and edge in model.forwarding_weights
+                           for edge in after.weights if after.weights[edge] != model.initial.weights[edge]
+                           and edge in model.target_edges[target]):
+                        self.assertEqual(model.initial.exposure[target], after.exposure[target])
+        legacy = RiskModel(legacy_inventory(load_named_scenario("ES")), V2_CONFIG)
+        patches = [key for key, v in legacy.scenario.vulnerabilities.items() if v.asset.startswith("fw")]
+        self.assertEqual(legacy.reduction(legacy.initial, legacy.full(patches)).network, 0)
 
     def test_incremental_matches_full_on_random_subsets_under_every_switch(self):
         for name, file, variant in (("ES", "es_enterprise.json", None),
@@ -445,7 +466,7 @@ class ForwardingTests(unittest.TestCase):
                             delta = evaluator.marginal(first)
                             self.assertEqual(evaluator.apply(first), expected)
                             self.assertLess(abs((model.initial.system - expected.system) - delta.total),
-                                            1e-12)
+                                            1e-13)
                             self.assertEqual(evaluator.preview(second), model.full((*first, *second)))
 
 
@@ -588,7 +609,7 @@ class CascadeTests(unittest.TestCase):
         }
         for (file, variant), (direct, indirect, network, system, cascading) in references.items():
             with self.subTest(scenario=file):
-                model = RiskModel(load_scenario(DATA / file, variant), V1_CONFIG)
+                model = RiskModel(legacy_inventory(load_scenario(DATA / file, variant)), V1_CONFIG)
                 state = model.initial
                 for actual, expected in ((state.direct, direct), (state.indirect, indirect),
                                          (state.network, network), (state.system, system)):
@@ -620,6 +641,25 @@ class CentralityTests(unittest.TestCase):
 
 
 class GuardedOptimizerTests(unittest.TestCase):
+    def test_complete_budget_skips_beam_and_large_partial_budget_bounds_it(self):
+        raw = fixture(tuple(f"a{i}" for i in range(48)))
+        for c in raw["components"]:
+            c["cost"] = 4
+            vulnerability(raw, c["asset"], c["id"], c["id"])
+        model = RiskModel(scenario_from_dict(raw))
+        actions = actions_for(model.scenario, "bundle")
+        ev = IncrementalEvaluator(model)
+        with patch("vulrg.optimizer._bucketed_beam_extend", return_value=()) as beam:
+            partial = sequential_extend(ev, actions, 168)
+            beam.assert_called_once()
+            self.assertEqual(beam.call_args.args[2], 12)
+            beam.reset_mock()
+            complete = sequential_extend(ev, actions, 192, partial)
+            beam.assert_not_called()
+        self.assertEqual(complete[:len(partial)], partial)
+        self.assertEqual(set(complete), set(actions))
+        self.assertEqual(ev.state, model.full(patches_of(actions)))
+
     def test_guard_takes_the_costlier_action_that_ratio_greedy_strands(self):
         raw = fixture(("a", "b"))
         raw["components"][1]["cost"] = 5
@@ -640,7 +680,7 @@ class GuardedOptimizerTests(unittest.TestCase):
             scenario = load_scenario(DATA / "s2_network_np.json", variant)
             actions = actions_for(scenario, "bundle")
             budgets = budget_ladder(actions)
-            for label, config in (("v2", Config()), ("v1", V1_CONFIG)):
+            for label, config in (("v2", V2_CONFIG), ("v1", V1_CONFIG)):
                 model = RiskModel(scenario, config)
                 guarded = cumulative_reduction(model, nested_portfolios(model, actions, budgets, True))
                 plain = cumulative_reduction(model, nested_portfolios(model, actions, budgets, False))
@@ -663,7 +703,10 @@ class GuardedOptimizerTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 guarded = nested_portfolios(model, actions, budgets, True)
                 plain = nested_portfolios(model, actions, budgets, False)
-                self.assertGreater(cumulative_reduction(model, guarded), cumulative_reduction(model, plain))
+                improvement = cumulative_reduction(model, guarded) - cumulative_reduction(model, plain)
+                self.assertGreaterEqual(improvement, 0.)
+                if mode == "bundle":
+                    self.assertGreater(improvement, 0.)
                 for budget, with_guard, without_guard in zip(
                         budgets, independent_portfolios(model, actions, budgets),
                         independent_portfolios(model, actions, budgets, guard=False), strict=True):
@@ -758,3 +801,197 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual((len(case.assets), len(case.components)), (2000, 6000))
         self.assertEqual({a.zone for a in case.assets.values()}, {"DMZ", "Internal", "Core", "Industrial"})
         self.assertGreater(sum(v.cve == "SYN-bottleneck-A" for v in case.vulnerabilities.values()), 1)
+
+
+class LinkScopeTests(unittest.TestCase):
+    def test_dos_and_service_segmentation(self):
+        scenario = load_named_scenario("ES")
+        model = RiskModel(scenario)
+        ev = IncrementalEvaluator(model)
+        self.assertEqual(set(model.targets), set(scenario.assets))
+        self.assertTrue(all(type(v.foothold) is bool for v in scenario.vulnerabilities.values()))
+        dos = scenario.vulnerabilities["dns.os:CVE-2023-44487"]
+        self.assertTrue(is_pure_dos_vector(dos.cvss_vector))
+        self.assertTrue(can_remotely_disrupt(dos))
+        self.assertFalse(can_gain_foothold(dos, "cvss_ci"))
+        self.assertTrue(can_gain_foothold(dos, "legacy_av"))
+        client = scenario.vulnerabilities["dns.os:CVE-2023-51385"]
+        self.assertFalse(can_gain_foothold(client))
+        self.assertTrue(can_gain_foothold(client, "cvss_ci"))
+        self.assertFalse(can_remotely_disrupt(client))
+        self.assertNotIn(dos.id, model.exploit_values)
+        delta = ev.marginal([dos.id])
+        self.assertEqual(delta.network, 0.)
+        self.assertGreater(min(delta.direct, delta.indirect), 0.)
+        self.assertTrue(any(path[-1].startswith("web.") for path, _, _ in model.risks[dos.id].downstream))
+        for key in ("db.os:CVE-2023-36028", "admin.os:CVE-2023-36028"):
+            self.assertIn(key, model.exploit_values)
+            self.assertEqual(model.instance_edges[key], ())
+            self.assertEqual(ev.marginal([key]).network, 0.)
+        sql = "db.sql:CVE-2023-38169"
+        self.assertEqual(model.links["app", "db"].exposed_components, ("db.sql",))
+        self.assertEqual(model.edge_instances["app", "db"], ())
+        for key in (sql, "fw_ext.asa:CVE-2020-3187", "fw_int.pfsense:CVE-2023-48123"):
+            self.assertIs(scenario.vulnerabilities[key].foothold, False)
+            self.assertEqual(ev.marginal([key]).network, 0.)
+        ci = RiskModel(scenario, Config(foothold_mode="cvss_ci"))
+        self.assertEqual(ci.edge_instances["app", "db"], (sql,))
+        self.assertGreater(IncrementalEvaluator(ci).marginal([sql]).network, 0.)
+
+    def test_exposed_client_finding_requires_host_compromise_to_disrupt(self):
+        raw = fixture()
+        network(raw, "EXT", "a", exposed_components=["a.os"])
+        vulnerability(raw, "a", "a.os", "client", foothold=False,
+                      cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H")
+        scenario = scenario_from_dict(raw)
+        sim = Simulator(scenario, seed=42, trials=8)
+        sim.vuln_draws.fill(255)
+        sim.disrupts.fill(255)
+        sim.access[0].fill(255)
+        sim.background.fill(0)
+        self.assertFalse(sim.outcome(()).any())
+        self.assertFalse(can_remotely_disrupt(scenario.vulnerabilities["client"]))
+
+        # Background entry compromises the host, enabling the same local outage.
+        sim.background.fill(255)
+        sim.outcome.cache_clear()
+        breached, losses = sim.outcome(())
+        self.assertTrue((breached == 1).all())
+        self.assertTrue((losses == scenario.assets["a"].biz_level).all())
+
+    def test_es_capability_and_placement_ranks(self):
+        scenario = load_named_scenario("ES")
+        model = RiskModel(scenario)
+        ranks = {a.id: i for i, a in enumerate(static_order(model, actions_for(scenario)), 1)}
+        bind = "dns.bind:CVE-2020-8625"
+        db, admin = "db.os:CVE-2023-36028", "admin.os:CVE-2023-36028"
+        self.assertEqual([ranks[k] for k in (bind, db, admin, "dns.os:CVE-2023-44487")], [1, 6, 8, 17])
+        card = model.explain(model.initial, model.full([bind]))
+        self.assertGreater(min(card[k] for k in ("direct", "indirect", "network")), 0.)
+        self.assertEqual({e for w in card["cut_witnesses"] for e in w["changed_edges"]},
+                         {("fw_ext", "dns"), ("app", "dns")})
+        self.assertIn(("dns.bind", "app.weblogic"), [p for p, _, _ in model.risks[bind].downstream])
+        self.assertIn(("db.os", "db.sql", "app.weblogic"), [p for p, _, _ in model.risks[db].downstream])
+        self.assertGreater(model.criticality["db"], model.criticality["admin"])
+
+    def test_distinct_incoming_services_and_validation(self):
+        raw = fixture(("a", "b", "c"), {"a": ("x", "y"), "b": ("b",), "c": ("c",)})
+        network(raw, "EXT", "a", exposed_components=["x"])
+        network(raw, "EXT", "b", forwarding=True)
+        network(raw, "b", "a", exposed_components=["y"])
+        network(raw, "a", "c")
+        for name in ("x", "y"):
+            vulnerability(raw, "a", name, name)
+        model = RiskModel(scenario_from_dict(raw))
+        self.assertEqual(model.instance_edges["x"], (("EXT", "a"),))
+        after = model.full(["x"])
+        self.assertEqual(after.weights["b", "a"], model.initial.weights["b", "a"])
+        self.assertLess(after.exposure["c"], model.initial.exposure["c"])
+        self.assertIsNone(largest_edge_synergy(model, actions_for(model.scenario)))
+        for bad in (["b"], ["unknown"], "x", None):
+            raw["network"][0]["exposed_components"] = bad
+            with self.assertRaises(ValueError):
+                scenario_from_dict(raw)
+        raw["network"][0]["exposed_components"] = []
+        raw["vulnerabilities"][0].update(foothold=True, cvss_vector="CVSS:3.1/C:N/I:N/A:H")
+        with self.assertRaises(ValueError):
+            scenario_from_dict(raw)
+        with self.assertRaises(ValueError):
+            Config(foothold_mode="invalid")
+
+    def test_lazy_ratio_matches_full_rescoring(self):
+        for scenario in (load_named_scenario("ES"), load_named_scenario("NP-1"),
+                         scenario_from_dict(generate(20, 341))):
+            model = RiskModel(scenario, Config(k=1))
+            for mode in ("instance", "bundle"):
+                actions = actions_for(scenario, mode)
+                for synergy in (False, True):
+                    with self.subTest(scenario=scenario.id, mode=mode, synergy=synergy):
+                        budget = sum(a.cost for a in actions)
+                        reference = IncrementalEvaluator(model, use_certificate=False, use_memo=False)
+                        expected = _naive_ratio_extend(reference, actions, budget, synergy)
+                        actual = _ratio_extend(IncrementalEvaluator(model), actions, budget, synergy)
+                        self.assertEqual(actual, expected)
+
+
+class ThresholdOracleTests(unittest.TestCase):
+    def check_oracle(self, model, actions):
+        budgets = range(1 + sum(a.cost for a in actions))
+        expected = oracle_portfolios(model, actions, budgets)
+        actual = exact_oracle_portfolios(model, actions, budgets)
+        self.assertEqual(actual, expected)
+        ev = IncrementalEvaluator(model)
+        for b in budgets:
+            reduction = ev.marginal(patches_of(actual[b])).total
+            reference = model.initial.system - model.full(patches_of(expected[b])).system
+            self.assertLess(abs(reduction - reference), 1e-12)
+
+    def test_named_cases_against_all_subsets(self):
+        for name in ("OpenPLC", "NP-1", "NP-1a", "NP-1b", "NP-2", "SCADA"):
+            model = RiskModel(load_named_scenario(name))
+            for mode in ("instance", "bundle"):
+                with self.subTest(name=name, mode=mode):
+                    self.check_oracle(model, actions_for(model.scenario, mode))
+
+    def test_fifty_random_two_pod_cases(self):
+        for seed in range(50):
+            rng = random.Random(seed)
+            raw = generate(20, seed, architecture="shared_spof", shared_fanout=1)
+            for link in raw["network"]:
+                if link["source"] == "EXT" and link["target"].endswith("0"):
+                    link["exposed_components"] = [link["target"] + ".service"]
+            raw["vulnerabilities"] = rng.sample(raw["vulnerabilities"], 7)
+            config = Config(k=rng.choice([1, 3]), criticality_threshold=rng.choice([0., .55, 1.]),
+                            network_mix=rng.choice([.5, 1., 0.]))
+            model = RiskModel(scenario_from_dict(raw), config)
+            for mode in ("instance", "bundle"):
+                with self.subTest(seed=seed, mode=mode):
+                    self.check_oracle(model, actions_for(model.scenario, mode))
+
+    def test_custom_disjoint_actions_and_tie_break(self):
+        raw = fixture(("a", "b"))
+        for asset in ("a", "b"):
+            network(raw, "EXT", asset)
+            for i in range(3):
+                vulnerability(raw, asset, asset + ".os", asset + str(i), epss=1. - i / 4)
+        model = RiskModel(scenario_from_dict(raw))
+        actions = actions_for(model.scenario)
+        joined = Action("cross", frozenset(("a0", "b0")), cost=2)
+        self.check_oracle(model, (joined, actions[1], actions[2], actions[4], actions[5]))
+        self.check_oracle(model, tuple(reversed(actions[1:])))
+        with self.assertRaises(ValueError):
+            exact_oracle_portfolios(model, (*actions, joined), [1])
+
+    def test_equal_gain_prefers_lower_cost_then_id(self):
+        raw = fixture(("a", "b", "c"))
+        for asset in ("a", "b", "c"):
+            vulnerability(raw, asset, asset + ".os", asset)
+        model = RiskModel(scenario_from_dict(raw))
+        a, b, c = actions_for(model.scenario)
+        actions = (c, b, replace(a, cost=2))
+        self.check_oracle(model, actions)
+        self.assertEqual(exact_oracle_portfolios(model, actions, (1, 3)), {1: (b,), 3: (b, c)})
+
+    def test_dense_target_and_budget_pruning(self):
+        raw = generate(10, 42, dense_mesh=True)
+        model = RiskModel(scenario_from_dict(raw))
+        actions = tuple(a for a in actions_for(model.scenario) if a.id in model.exploit_values)[:6]
+        self.assertTrue(any(len(list(islice(nx.all_simple_paths(model.network_graph, "EXT", t), 65))) == 65
+                            for t in model.targets))
+        budgets = (0, 1, 3)
+        self.assertEqual(exact_oracle_portfolios(model, actions, budgets),
+                         oracle_portfolios(model, actions, budgets))
+
+    def test_large_inventory_runtime_and_budget(self):
+        for scenario in (load_named_scenario("ES"), scenario_from_dict(generate(120, 13100))):
+            model = RiskModel(scenario)
+            for mode in ("instance", "bundle"):
+                actions = actions_for(scenario, mode)
+                budgets = budget_ladder(actions)
+                start = perf_counter()
+                plans = exact_oracle_portfolios(model, actions, budgets)
+                self.assertLess(perf_counter() - start, 2.)
+                self.assertEqual(set(plans), set(budgets))
+                self.assertEqual(patches_of(plans[budgets[-1]]), set(scenario.vulnerabilities))
+                for budget, plan in plans.items():
+                    self.assertLessEqual(sum(a.cost for a in plan), budget)

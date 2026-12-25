@@ -3,6 +3,7 @@ from .model import Config, RiskModel
 from .optimizer import (
     IncrementalEvaluator,
     actions_for,
+    exact_oracle_portfolios,
     independent_portfolios,
     nested_oracle_portfolios,
     oracle_portfolios,
@@ -17,6 +18,7 @@ __all__ = [
     "NAMED_SCENARIOS",
     "RiskModel",
     "actions_for",
+    "exact_oracle_portfolios",
     "independent_portfolios",
     "load_named_scenario",
     "load_scenario",

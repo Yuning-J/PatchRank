@@ -3,7 +3,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from vulrg.scenario import EXT
+from vulrg.scenario import EXT, can_gain_foothold, can_remotely_disrupt, group
 
 
 class Simulator:
@@ -29,8 +29,23 @@ class Simulator:
         self.index = {v.id: row for row, v in enumerate(self.vulns)}
         self.instance_assets = np.array([asset_index[v.asset] for v in self.vulns], dtype=int)
         self.instance_components = np.array([component_index[v.component] for v in self.vulns], dtype=int)
-        self.remote = np.array([v.av in ("N", "A") for v in self.vulns], dtype=bool)
-        self.local_vulns = ~self.remote
+        self.local_vulns = np.array([v.av in ("L", "P") for v in self.vulns], dtype=bool)
+        self.foothold_capable = np.array([can_gain_foothold(v) for v in self.vulns], dtype=bool)
+        self.remote_disrupt_only = np.array(
+            [can_remotely_disrupt(v) for v in self.vulns], dtype=bool) & ~self.foothold_capable
+        by_asset = group(range(len(self.vulns)), lambda i: self.vulns[i].asset)
+
+        def exposed(mask):
+            links, instances = [], []
+            for i, edge in enumerate(scenario.links):
+                for j in by_asset.get(edge.target, ()):
+                    if mask[j] and edge.exposes(self.vulns[j]):
+                        links.append(i)
+                        instances.append(j)
+            return np.array(links, dtype=int), np.array(instances, dtype=int)
+
+        self.link_foothold_vulns = exposed(self.foothold_capable)
+        self.link_disrupt_vulns = exposed(self.remote_disrupt_only)
         self.component_assets = np.array([asset_index[c.asset] for c in scenario.components.values()])
         self.levels = np.array([a.biz_level for a in scenario.assets.values()])
         self.critical = self.levels >= 5
@@ -40,6 +55,16 @@ class Simulator:
         self.targets = np.array([asset_index[e.target] for e in scenario.links], dtype=int)
         self.dep_sources = np.array([component_index[e.prerequisite] for e in scenario.dependencies], dtype=int)
         self.dep_targets = np.array([component_index[e.dependent] for e in scenario.dependencies], dtype=int)
+
+        groups = {}
+        ordinary = []
+        for index, dep in enumerate(scenario.dependencies):
+            if dep.redundancy_group is None:
+                ordinary.append(index)
+            else:
+                groups.setdefault((self.dep_targets[index], dep.redundancy_group), []).append(index)
+        self.ordinary = np.array(ordinary, dtype=int) if groups else slice(None)
+        self.groups = tuple((target, np.array(indices)) for (target, _), indices in groups.items())
 
         exploit = np.array([(v.exploitability if v.exploitability is not None else 1.5) / 3.9
                             for v in self.vulns])
@@ -87,20 +112,24 @@ class Simulator:
         remaining = self.vuln_draws.copy()
         selected = [self.index[key] for key in patched]
         remaining[selected] = 0
-        remote_success = np.zeros((self.external, self.words), dtype=np.uint8)
-        np.bitwise_or.at(remote_success, self.instance_assets[self.remote], remaining[self.remote])
-        vulnerable = remote_success[self.targets] | self.background
+        links, instances = self.link_foothold_vulns
+        vulnerable = self.background.copy()
+        np.bitwise_or.at(vulnerable, links, remaining[instances])
+        allowed = np.zeros_like(vulnerable)
         entry = vulnerable | self.forwarding[:, None]
         reached = np.zeros((self.external + 1, self.words), dtype=np.uint8)
         reached[self.external] = 255
         compromised = np.zeros((self.external, self.words), dtype=np.uint8)
         if self.initial_footholds is not None:
             reached[:self.external] |= self.initial_footholds
-            # Both local and remote successes can escalate an initial session.
+            # Local escalation and footholds can compromise an initial session.
             np.bitwise_or.at(compromised, self.instance_assets,
-                             remaining & self.initial_footholds[self.instance_assets])
+                             remaining & self.initial_footholds[self.instance_assets]
+                             & np.where((self.foothold_capable | self.local_vulns)[:, None],
+                                        np.uint8(255), np.uint8(0)))
         for accessible in self.access:
             permitted = reached[self.sources] & accessible
+            allowed |= permitted
             np.bitwise_or.at(compromised, self.targets, permitted & vulnerable)
             following = reached.copy()
             np.bitwise_or.at(following, self.targets, permitted & entry)
@@ -109,10 +138,15 @@ class Simulator:
             reached = following
         offline = np.zeros((len(self.component_assets), self.words), dtype=np.uint8)
         seeds = remaining & self.disrupts & compromised[self.instance_assets]
+        links, instances = self.link_disrupt_vulns
+        np.bitwise_or.at(seeds, instances, remaining[instances] & self.disrupts[instances] & allowed[links])
         np.bitwise_or.at(offline, self.instance_components, seeds)
         for _ in range(len(offline)):
             following = offline.copy()
-            np.bitwise_or.at(following, self.dep_targets, offline[self.dep_sources] & self.cascade)
+            failed = offline[self.dep_sources] & self.cascade
+            np.bitwise_or.at(following, self.dep_targets[self.ordinary], failed[self.ordinary])
+            for target, indices in self.groups:
+                following[target] |= np.bitwise_and.reduce(failed[indices], axis=0)
             if np.array_equal(following, offline):
                 break
             offline = following

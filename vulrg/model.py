@@ -10,7 +10,7 @@ import networkx as nx
 
 from .paths import noisy_or, yen
 from .priors import DEFAULT_WEIGHTS, PRIORS, likelihood
-from .scenario import EXT, group
+from .scenario import EXT, FOOTHOLD_MODES, can_gain_foothold, group
 
 EPSILON = 1e-6
 CASCADE_MODES = ("cross_host", "same_host", "legacy_pl", "none")
@@ -23,9 +23,9 @@ class Config:
     el_weights: tuple[float, float, float] = DEFAULT_WEIGHTS
     propagation_weights: tuple[float, float] = (.5, .5)
     criticality_weights: tuple[float, float] = (.5, .5)
-    component_floor: float = .15
+    component_floor: float = .5
     propagation_threshold: float = .25
-    criticality_threshold: float = .55
+    criticality_threshold: float = 0.0
     network_mix: float = .5
     scope_bonus: float = .25
     k: int = 5
@@ -38,6 +38,8 @@ class Config:
     availability_weight: float = .5
     intra_asset_cascade_weight: float = .15
     respect_forwarding: bool = True
+    foothold_mode: str = "annotated"
+    redundancy_factor: float = 1.0
 
     def __post_init__(self):
         for weights, length in ((self.el_weights, 3), (self.propagation_weights, 2),
@@ -52,6 +54,8 @@ class Config:
                                                  self.intra_asset_cascade_weight))
                 or type(self.k) is not int or self.k < 1
                 or self.cascade_mode not in CASCADE_MODES
+                or self.foothold_mode not in FOOTHOLD_MODES
+                or not 0 <= self.redundancy_factor <= 1
                 or type(self.max_cascade_hops) is not int or self.max_cascade_hops < 1
                 or type(self.respect_forwarding) is not bool):
             raise ValueError("Invalid model settings")
@@ -193,6 +197,10 @@ class RiskModel:
         self.fd.add_nodes_from(scenario.components)
         for dep in scenario.dependencies:
             rho = dep.tau * (1.0 if config.no_mitigation else dep.mitigation)
+            if dep.redundancy_group is not None:
+                rho *= config.redundancy_factor
+                if not rho:
+                    continue
             self.fd.add_edge(dep.dependent, dep.prerequisite, rho=rho, distance=-math.log(rho))
         self.propagation = self.fd.reverse(copy=True)
         degree = dict(self.propagation.out_degree(weight="rho"))
@@ -237,13 +245,21 @@ class RiskModel:
             for edge in edges:
                 self.ancestral_targets.setdefault(edge, set()).add(target)
         self._cached_paths = lru_cache(maxsize=12000)(self._paths_for_weights)
-        self.network_instances = group(
-            (v.id for v in scenario.vulnerabilities.values() if v.av in ("N", "A")),
-            lambda key: scenario.vulnerabilities[key].asset)
         self.exploit_values = {
             v.id: min(1, self.risks[v.id].el * (1 + config.scope_bonus * v.scope_changed))
-            for v in scenario.vulnerabilities.values() if v.av in ("N", "A")
+            for v in scenario.vulnerabilities.values() if can_gain_foothold(v, config.foothold_mode)
         }
+        eligible = group(self.exploit_values, lambda key: scenario.vulnerabilities[key].asset)
+        self.edge_instances = {}
+        for pair, edge in self.links.items():
+            keys = (key for key in eligible.get(edge.target, ())
+                    if edge.exposes(scenario.vulnerabilities[key]))
+            self.edge_instances[pair] = tuple(sorted(keys, key=lambda k: (-self.exploit_values[k], k)))
+        reverse = {key: [] for key in self.exploit_values}
+        for pair, keys in self.edge_instances.items():
+            for key in keys:
+                reverse[key].append(pair)
+        self.instance_edges = {key: tuple(edges) for key, edges in reverse.items()}
         # A permitted forwarding rule relays transit traffic without exploiting the forwarding
         # asset, so these weights hold whatever is patched there.
         self.forwarding_weights = {}
@@ -328,9 +344,11 @@ class RiskModel:
         factor = 1.0 if self.config.no_mitigation else edge.mitigation
         return min(1.0, max(EPSILON, edge.access * exploit * factor))
 
-    def asset_exploit(self, asset, patched):
-        return max((self.exploit_values[v] for v in self.network_instances.get(asset, ())
-                    if v not in patched), default=0.0)
+    def edge_exploit(self, pair, patched):
+        for key in self.edge_instances[pair]:
+            if key not in patched:
+                return self.exploit_values[key]
+        return 0.0
 
     def host_risk(self, host, patched):
         keys = [key for key in self.instances_by_host.get(host, ()) if key not in patched]
@@ -389,8 +407,7 @@ class RiskModel:
         patched = frozenset(patched)
         self.validate_patches(patched)
         hosts = {host: self.host_risk(host, patched) for host in self.scenario.hosts}
-        available = {a: self.asset_exploit(a, patched) for a in self.scenario.assets}
-        exploits = {pair: self.edge_strength(edge, available[edge.target])
+        exploits = {pair: self.edge_strength(edge, self.edge_exploit(pair, patched))
                     for pair, edge in self.links.items()}
         weights = {pair: -math.log(self.edge_probability(edge, exploits[pair]))
                    for pair, edge in self.links.items()}

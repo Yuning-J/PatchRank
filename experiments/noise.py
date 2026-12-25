@@ -39,7 +39,11 @@ def perturb(raw, kind, rate, seed):
             candidates = [(u, v) for u in nodes for v in nodes if u != v and (u, v) not in existing]
             for u, v in rng.sample(candidates, min(count, len(candidates))):
                 if field == "network":
-                    rows.append(edges[rng.choice(eligible)] | {source: u, target: v})
+                    edge = edges[rng.choice(eligible)] | {source: u, target: v}
+                    if edge.get("exposed_components"):
+                        # Synthetic service scopes must follow the new destination.
+                        edge["exposed_components"] = [v + ".service"]
+                    rows.append(edge)
                 else:
                     rows.append(dict(prerequisite=u, dependent=v, mitigation=.82, rules=["DR"]))
         if kind in ("mitigation_jitter", "combined"):

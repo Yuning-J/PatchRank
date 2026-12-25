@@ -1,4 +1,4 @@
-"""Generate comprehensive v2 summary report directly from the frozen result files."""
+"""Generate comprehensive v3 summary report directly from the frozen result files."""
 import json
 
 
@@ -36,18 +36,19 @@ def write_report(root):
     e5_diag = _read_optional(root, "e5_diagnostics")
     e6_noise = _read_optional(root, "e6_noise")
     historical = _read_optional(root, "e2_dated_replay")
+    smoke = run["profile"] == "smoke"
     lines = [
         "# VulRG Empirical Reproduction Summary",
         "",
         f"The {run['profile']} profile used {run['trials_per_configuration']:,} Monte Carlo trials per "
-        f"configuration, {len(run['synthetic_seeds'])} Enterprise-120 inventories, and "
+        f"configuration, {len(run['synthetic_seeds'])} Enterprise-120 seed(s), and "
         f"{run['bootstrap_draws']:,} paired bootstrap draws. Lower AURC represents lower residual risk.",
         "",
         "## Reproduction",
         "",
         "```sh",
         "python -m unittest discover -s tests -v",
-        "python experiments/run_all.py --workers 6",
+        "python experiments/run_all.py --quick --workers 4" if smoke else "python experiments/run_all.py --workers 6",
         "```",
         "",
         "The default pipeline runs offline. JSON and CSV files provide unrounded values. "
@@ -56,7 +57,7 @@ def write_report(root):
         "",
         "## Walkthrough and NP controls",
         "",
-        "| Scenario | Assets | Components | Instances | Baseline system index | High-value assets |",
+        "| Scenario | Assets | Components | Instances | Baseline system index | Network targets |",
         "|---|---:|---:|---:|---:|---|",
     ]
     for scenario, ledger in walkthrough.items():
@@ -129,6 +130,31 @@ def write_report(root):
         lines += ["", f"The largest edge-bundle excess was {best['excess']:+.6f} risk units in "
                   f"{best['system']} ({best['mode']} mode). The joint reduction was {best['joint']:.6f} "
                   f"versus {best['sum_of_singles']:.6f} for the sum of the single-action reductions."]
+    comparisons = _read_optional(root, "e1_schedule_compare")
+    if comparisons and "optimality_gap" in comparisons[0]:
+        lines += ["", "### Fixed-budget index optimality", "",
+                  "Gaps subtract the sequential reduction from the exact fixed-budget reduction. "
+                  "The maximum covers all seven checkpoints and every inventory in each row.", "",
+                  "| Scenario | Mode | Maximum index gap |", "|---|---|---:|"]
+        for scenario in (*walkthrough, "Enterprise-120"):
+            for mode in ("instance", "bundle"):
+                gaps = [r["optimality_gap"] for r in comparisons if r["scenario"] == scenario
+                        and r["mode"] == mode and r["policy"] == "VulRG-Seq"]
+                lines.append(f"| {scenario} | {mode} | {max(gaps):.6g} |")
+    alignment = _read_optional(root, "e1_alignment")
+    if alignment:
+        lines += ["", "### Index and simulated reductions across all subsets", "",
+                  "Spearman correlations use the same trials for both criticality thresholds.", "",
+                  "| Scenario | Mode | Subsets | Threshold | Compromise | Loss |",
+                  "|---|---|---:|---:|---:|---:|"]
+        matched = {}
+        for r in alignment:
+            key = r["scenario"], r["mode"], r["subsets"], r["criticality_threshold"]
+            rho = r["spearman_rho"]
+            matched.setdefault(key, {})[r["endpoint"]] = "undefined" if rho is None else f"{rho:.4f}"
+        for (name, mode, count, threshold), values in matched.items():
+            lines.append(f"| {name} | {mode} | {count} | {threshold} | "
+                         f"{values['critical_compromise']} | {values['business_loss']} |")
     if e1_threat:
         lines += [
             "",
@@ -164,7 +190,8 @@ def write_report(root):
                   and r["endpoint"] == "critical_compromise" and r["variant"] == "gain"}
     for row in loss_gains:
         lines.append(f"| {row['prior']} | {_interval(row, 100)} | {_interval(comp_gains[row['prior']], 100)} |")
-    positive = sum(r["lower_95"] is not None and r["lower_95"] > 0 for r in loss_gains)
+    positive = sum(all(x["lower_95"] is not None and x["lower_95"] > 0
+                       for x in (r, comp_gains[r["prior"]])) for r in loss_gains)
     lines += ["", f"{positive}/{len(loss_gains)} Enterprise-120 priors had descriptive unadjusted paired 95% "
               "intervals entirely above zero on both business loss and critical compromise."]
     if historical:
@@ -205,12 +232,13 @@ def write_report(root):
         ]
     lines += [
         "",
-        "## E3 — Ablation and sensitivity",
+        "## E3 — VulRG-Seq ablations under VulRG-EL and static sensitivity",
         "",
         "| Enterprise-120 ablation | Loss AURC [95% CI] | Difference from full [95% CI], pp |",
         "|---|---:|---:|",
     ]
-    abal = [r for r in e3 if r["scenario"] == "Enterprise-120" and r["endpoint"] == "business_loss"]
+    abal = [r for r in e3 if r["scenario"] == "Enterprise-120" and r["endpoint"] == "business_loss"
+            and r.get("prior", "VulRG-EL") == "VulRG-EL"]
     for row in (r for r in abal if r["statistic"] == "aurc"):
         delta = next(r for r in abal if r["ablation"] == row["ablation"] and r["statistic"] == "delta_vs_full")
         lines.append(f"| {row['ablation']} | {_interval(row)} | {_interval(delta, 100)} |")
@@ -249,7 +277,7 @@ def write_report(root):
                          f"{row['win_rate']:.2%} | {row['tie_rate']:.2%} |")
     for label, key in (("external full", "external_summary"), ("external restricted", "external_restricted_summary")):
         for row in e4.get(key, ()):
-            corr = row.get("model_to_sim_spearman")
+            corr = row.get("model_spearman_raw")
             rank = f"{corr:.4f}" if corr is not None else "undefined"
             lines.append(f"| {row['kind']} ({label}, {row['endpoint']}) | {row['cases']} | {rank} | "
                          f"{row['win_rate']:.2%} | {row['tie_rate']:.2%} |")
@@ -293,4 +321,28 @@ def write_report(root):
                         comp = n_idx[kind, rate, pol, "critical_compromise"]
                         loss = n_idx[kind, rate, pol, "business_loss"]
                         lines.append(f"| {kind} | {rate:.2f} | {pol} | {_interval(comp)} | {_interval(loss)} |")
+    architecture = _read_optional(root, "e7_architecture")
+    if architecture:
+        lines += ["", "## E7 — Shared services on Enterprise-120", "",
+                  "These instance schedules use Pure-EPSS. The shared architectures serve eight pods. "
+                  "The calibrated model multiplies grouped dependency weights by 0.25. "
+                  "The simulator requires all replicas in a group to fail. "
+                  "Each architecture uses its own unpatched loss as the normalization baseline.", ""]
+        if len(run["synthetic_seeds"]) == 1:
+            lines += ["This smoke run measures trial variation for one inventory. "
+                      "It cannot estimate variation between inventories.", ""]
+        lines += ["| Architecture | Policy | Compromise AURC | Loss AURC |", "|---|---|---:|---:|"]
+        outcomes = {}
+        for row in architecture:
+            if row["mode"] == "instance" and row["prior"] == "Pure-EPSS":
+                key = row["architecture"], row["policy"]
+                outcomes.setdefault(key, {})[row["endpoint"]] = _interval(row)
+        for (name, policy), values in outcomes.items():
+            lines.append(f"| {name} | {policy} | {values['critical_compromise']} | {values['business_loss']} |")
+        lines += ["", "### Full-VulRG minus Network+BizCrit without the dependency graph", "",
+                  "| Shared pods | Endpoint | Paired AURC difference [95% CI] |", "|---:|---|---:|"]
+        for row in _read(root, "e7_fanout"):
+            if (row["statistic"] == "full_minus_no_dep" and row["mode"] == "instance"
+                    and row["prior"] == "Pure-EPSS"):
+                lines.append(f"| {row['shared_fanout']} | {row['endpoint']} | {_interval(row)} |")
     (root / "SUMMARY_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

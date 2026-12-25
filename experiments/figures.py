@@ -4,6 +4,7 @@ Every figure is exactly ``FIGURE_WIDTH_INCHES`` wide, so LaTeX includes it with
 ``width=\\textwidth`` at scale 1 and the font sizes set here are the printed sizes.
 Axes rectangles and diagram geometry are given in printer's points (1/72 inch).
 """
+import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
 import json
@@ -25,15 +26,15 @@ POINTS_PER_INCH = 72.0
 FIGURE_WIDTH_INCHES = 7.16
 FIGURE_WIDTH_POINTS = FIGURE_WIDTH_INCHES * POINTS_PER_INCH
 
-# Figure heights in inches. LaTeX applies no height limit, so their sum (14.61 in)
-# is what the seven figures cost in page space.
+# Native figure heights in inches.
 ARCHITECTURE_HEIGHT = 2.32
 AURC_HEIGHT = 2.68
 NP_HEIGHT = 1.78
-ABLATION_HEIGHT = 1.92
+ABLATION_HEIGHT = 2.04
 SENSITIVITY_HEIGHT = 2.25
 SCALABILITY_HEIGHT = 1.78
 REGIME_NOISE_HEIGHT = 1.88
+E7_HEIGHT = 1.82
 
 # Okabe-Ito colorblind-safe hues.
 BLUE = "#0072B2"
@@ -78,8 +79,8 @@ ARROW_HEAD_HALF_WIDTH = 1.7
 THIN_ARROW = "\u2009\u2192\u2009"
 MINUS = "\u2212"
 
-CARD_ACTION = "db.os:CVE-2023-36028"
-SIBLING_ACTION = "admin.os:CVE-2023-36028"
+CARD_ACTION = "dns.bind:CVE-2020-8625"
+DOS_ACTION = "dns.os:CVE-2023-44487"
 NP_DECOMPOSED_CVES = ("CVE-2019-11510", "CVE-2020-1472", "CVE-2019-19781")
 
 DOTTED = (0, (1.0, 1.7))
@@ -117,10 +118,10 @@ SENSITIVITY_PANELS = (
     ("propagation_weights", r"(e) Propagation weight $\delta$", 0.5),
     ("joint_random", "(f) Joint perturbation draws", None),
 )
-KENDALL_LIMITS = (0.62, 1.03)
-KENDALL_TICKS = (0.7, 0.8, 0.9, 1.0)
-LOSS_AURC_LIMITS = (0.11, 0.24)
-LOSS_AURC_TICKS = (0.12, 0.16, 0.20, 0.24)
+KENDALL_LIMITS = (0.36, 1.04)
+KENDALL_TICKS = (0.4, 0.6, 0.8, 1.0)
+LOSS_AURC_LIMITS = (0.08, 0.46)
+LOSS_AURC_TICKS = (0.10, 0.20, 0.30, 0.40)
 
 
 def _read(root, filename):
@@ -155,7 +156,7 @@ def _style_axes(ax, grid_axis="y"):
     ax.spines[["right", "top"]].set_visible(False)
 
 
-def _panel_title(fig, ax, title, left):
+def _panel_title(fig, ax, title, left, size=PANEL_TITLE_SIZE):
     """Bold panel title above ``ax``, starting ``left`` points from the figure edge.
 
     Titles start at the panel's outer edge rather than the axes edge because several
@@ -164,7 +165,7 @@ def _panel_title(fig, ax, title, left):
     figure_height = _figure_height_points(fig)
     baseline = ax.get_position().y1 * figure_height + PANEL_TITLE_GAP
     fig.text(left / FIGURE_WIDTH_POINTS, baseline / figure_height, title,
-             ha="left", va="bottom", fontsize=PANEL_TITLE_SIZE, weight="bold")
+             ha="left", va="bottom", fontsize=size, weight="bold")
 
 
 def _signed(value, decimals):
@@ -261,107 +262,69 @@ def _draw_communication_graph(panel):
     for start, end in transit_arcs:
         _arrow(panel, start, end, TEAL, linewidth=1.05, is_dashed=True)
     exploit_arcs = (((69.5, 116.0), (80.5, 123.5)),
-                    ((69.5, 110.5), (80.5, 103.0)),
                     ((148.0, 116.0), (158.5, 123.5)))
     for start, end in exploit_arcs:
         _arrow(panel, start, end, BLUE)
-    _arrow(panel, (171.5, 119.0), (171.5, 107.5), CRIMSON, linewidth=1.35)
+    _arrow(panel, (69.5, 110.5), (80.5, 103.0), CRIMSON, linewidth=1.35)
+    _arrow(panel, (171.5, 119.0), (171.5, 107.5), BLUE)
 
     _node(panel, 17.0, 113.25, 20, 11, "EXT", "white", SLATE, weight="bold")
     _node(panel, 54.0, 113.25, 30, 11, "FW_ext", "white", TEAL)
     _node(panel, 93.5, 124.5, 25, 11, "Web", "white", SLATE)
-    _node(panel, 93.5, 102.0, 25, 11, "DNS", "white", SLATE)
+    _node(panel, 93.5, 102.0, 25, 11, "DNS", CRIMSON_TINT, CRIMSON, weight="bold")
     _node(panel, 132.5, 113.25, 30, 11, "FW_int", "white", TEAL)
-    _node(panel, 171.5, 124.5, 25, 11, "App*", "white", BLUE, weight="bold")
-    _node(panel, 171.5, 102.0, 25, 11, "DB*", CRIMSON_TINT, CRIMSON, weight="bold", linewidth=1.0)
+    _node(panel, 171.5, 124.5, 25, 11, "App*", BLUE_TINT, BLUE, weight="bold")
+    _node(panel, 171.5, 102.0, 25, 11, "DB*", BLUE_TINT, BLUE, weight="bold", linewidth=1.0)
 
-    _arrow(panel, (6.5, 87.0), (23.5, 87.0), TEAL, linewidth=1.05, is_dashed=True)
-    _label(panel, 27.0, 87.0, r"Dashed: transit forwarding ($f_e = 1$)", color=SLATE)
-    _arrow(panel, (6.5, 79.0), (23.5, 79.0), BLUE)
-    _label(panel, 27.0, 79.0, r"Solid: exploit hop ($q_e^{\mathrm{term}}$)", color=SLATE)
+    for x, color, label in ((6.5, TEAL, "Forwarding"), (68., BLUE, "Exploit hop"),
+                            (130., CRIMSON, "Patched hop")):
+        _arrow(panel, (x, 86.), (x + 12., 86.), color, is_dashed=color == TEAL)
+        _label(panel, x + 15., 86., label, size=DIAGRAM_SMALL_SIZE)
 
 
-def _draw_propagation_graph(panel, card_row, sibling_row, ranked_instances):
-    panel.plot([5.5, 186.5], [73.0, 73.0], color=PANEL_EDGE, linewidth=.6)
-    _label(panel, 5.5, 66.0, r"Propagation graph $G_{\mathrm{prop}}$", size=DIAGRAM_HEADING_SIZE,
+def _draw_propagation_graph(panel, ranks, cascade):
+    _label(panel, 5.5, 75., "Cross-host propagation", size=DIAGRAM_HEADING_SIZE,
            color=VERMILION, weight="bold")
-    _label(panel, 186.5, 66.0, r"$H \leq 3$ cross-host hops", size=DIAGRAM_SMALL_SIZE,
-           color=SLATE, ha="right")
+    _node(panel, 29., 60.5, 46., 13., "dns.bind", CRIMSON_TINT, CRIMSON, weight="bold")
+    _arrow(panel, (53., 60.5), (117., 60.5), VERMILION)
+    _label(panel, 85., 65., f"DR  {cascade['attenuation']:.2f}", color=VERMILION, ha="center")
+    _node(panel, 152., 60.5, 66., 13., "app.weblogic", AMBER_TINT, AMBER, weight="bold")
 
-    _box(panel, 6.5, 41.5, 34, 17, CRIMSON_TINT, CRIMSON, linewidth=1.0)
-    _label(panel, 23.5, 53.0, "db.os", weight="bold", ha="center")
-    _label(panel, 23.5, 45.6, "(patched)", size=DIAGRAM_SMALL_SIZE, color=CRIMSON, ha="center")
-    _node(panel, 92.5, 50.0, 28, 17, "db.sql", "white", AMBER)
-    _box(panel, 134.5, 41.5, 52, 17, AMBER_TINT, VERMILION, linewidth=1.0)
-    _label(panel, 160.5, 53.0, "app.weblogic", weight="bold", ha="center")
-    _label(panel, 160.5, 45.6, "(cross-host)", size=DIAGRAM_SMALL_SIZE, color=VERMILION,
-           ha="center")
-
-    rule_hops = ((40.5, 78.5, "ER: 0.75"), (106.5, 134.5, "SR/DR"))
-    for hop_start, hop_end, rule in rule_hops:
-        _arrow(panel, (hop_start + .8, 47.0), (hop_end - .8, 47.0), VERMILION)
-        badge_center = (hop_start + hop_end) / 2
-        badge_width = 3.5 * len(rule) + 5
-        _box(panel, badge_center - badge_width / 2, 51.0, badge_width, 8.4, "white", AMBER,
-             linewidth=.6, radius=1.8)
-        _label(panel, badge_center, 55.2, rule, size=DIAGRAM_SMALL_SIZE, color=AMBER_TEXT,
-               ha="center")
-
-    strip = _box(panel, 5.5, 3.5, 181.0, 33.0, SLATE_TINT, PANEL_EDGE, linewidth=.6)
-    tab = Rectangle((5.5, 3.5), 10.0, 33.0, facecolor=CARD_HEADER, edgecolor="none")
-    panel.add_patch(tab)
-    tab.set_clip_path(strip)
-    panel.text(10.5, 20.0, "same CVE", rotation=90, ha="center", va="center",
-               fontsize=DIAGRAM_SMALL_SIZE, color="white", weight="bold")
-    panel.add_patch(Circle((20.5, 30.0), 1.5, facecolor=SILVER, edgecolor="none"))
-    _label(panel, 24.5, 30.0,
-           f"admin.os: #{sibling_row['rank']}/{ranked_instances}, "
-           f"$\\Delta R = {sibling_row['delta_system']:.4f}$, "
-           f"$\\Delta R_{{\\mathrm{{net}}}} = {sibling_row['delta_network']:g}$", color=SLATE)
-    panel.add_patch(Circle((20.5, 20.0), 1.5, facecolor=CRIMSON, edgecolor="none"))
-    _label(panel, 24.5, 20.0,
-           f"db.os: #{card_row['rank']}/{ranked_instances}, "
-           f"$\\Delta R = {card_row['delta_system']:.4f}$,")
-    _label(panel, 24.5, 10.3, r"cuts App$\to$DB & DB$\to$App cascade")
+    bind, dos = ranks[CARD_ACTION], ranks[DOS_ACTION]
+    db, admin = ranks["db.os:CVE-2023-36028"], ranks["admin.os:CVE-2023-36028"]
+    _box(panel, 5.5, 4., 180., 45., "white", PANEL_EDGE, linewidth=.6)
+    _label(panel, 10., 43., "Same asset", color=CRIMSON, weight="bold")
+    _label(panel, 56., 43., f"#{bind['rank']} dns.bind RCE  vs.  #{dos['rank']} dns.os DoS")
+    _label(panel, 10., 33.5, f"{dos['cve']} (DoS)     ΔR net = {dos['delta_network']:g}", color=SLATE)
+    panel.plot([10., 181.], [26.5, 26.5], color=PANEL_EDGE, linewidth=.6)
+    _label(panel, 10., 21., "Same CVE", color=BLUE, weight="bold")
+    _label(panel, 56., 21., f"#{db['rank']}  db.os   vs.   #{admin['rank']}  admin.os")
+    _label(panel, 10., 11., f"{db['cve']}     ΔR = {db['delta_system']:.4f} vs. {admin['delta_system']:.4f}",
+           color=SLATE)
 
 
 def _draw_channel_bar(panel, card):
-    """Proportional direct / cascade / network split of the card's total reduction."""
-    bar_left, bar_bottom, bar_width, bar_height = 5.5, 92.5, 174.0, 11.0
+    """Keep labels in fixed columns when two channels have very small shares."""
+    left = 5.5
     channels = (("Direct", card["direct"], BLUE, BLUE),
                 ("Cascade", card["indirect"], AMBER, AMBER_TEXT),
                 ("Network", card["network"], TEAL, TEAL))
-    segment_left = bar_left
-    for channel, reduction, fill, text_color in channels:
-        share = reduction / card["total"]
-        segment_width = bar_width * share
-        segment_center = segment_left + segment_width / 2
-        panel.add_patch(Rectangle((segment_left, bar_bottom), segment_width, bar_height,
-                                  facecolor=fill, edgecolor="white", linewidth=.7))
-        caption = f"{channel} {reduction:.4f}"
-        if channel == "Cascade":
-            # The cascade slice is narrower than its caption, so the caption sits above
-            # the bar on a leader instead of inside the slice.
-            panel.plot([segment_center, segment_center], [bar_bottom + bar_height, 106.0],
-                       color=AMBER_TEXT, linewidth=.7)
-            _label(panel, segment_center, 109.6, caption, color=text_color, weight="bold",
-                   ha="center")
-        else:
-            _label(panel, segment_center, bar_bottom + bar_height / 2, caption, color="white",
-                   weight="bold", ha="center")
-        _label(panel, segment_center, 87.6, f"{share:.1%}", size=DIAGRAM_SMALL_SIZE,
-               color=text_color, ha="center")
-        segment_left += segment_width
+    for i, (channel, value, color, ink) in enumerate(channels):
+        share = value / card["total"]
+        width = 174. * share
+        panel.add_patch(Rectangle((left, 104.), width, 6.5, facecolor=color, edgecolor="white", linewidth=.5))
+        center = 34.5 + i * 58.
+        _label(panel, center, 98.5, channel, color=ink, weight="bold", ha="center")
+        _label(panel, center, 89.5, f"{value:.4f} ({share:.1%})", size=DIAGRAM_SMALL_SIZE, ha="center")
+        left += width
 
 
-def _draw_explanation_card(panel, card, card_row, sibling_row, ranked_instances):
+def _draw_explanation_card(panel, card, card_row, ranked_instances, cascade):
     _box(panel, 5.5, 125.0, 174.0, 23.5, CARD_HEADER, "none", linewidth=0, radius=2.4)
     _label(panel, 10.0, 142.2, f"Action: {card['action']}", size=DIAGRAM_HEADING_SIZE,
            color="white", weight="bold")
     _box(panel, 9.5, 127.6, 109.0, 9.6, AMBER, "none", linewidth=0, radius=4.6)
-    _label(panel, 64.0, 132.3,
-           f"Rank #{card_row['rank']} / {ranked_instances} "
-           f"({sibling_row['component']}: #{sibling_row['rank']})",
+    _label(panel, 64., 132.3, f"Rank #{card_row['rank']} of {ranked_instances} instances",
            color=INK, weight="bold", ha="center")
 
     _label(panel, 92.5, 118.0,
@@ -370,20 +333,14 @@ def _draw_explanation_card(panel, card, card_row, sibling_row, ranked_instances)
            f"  ($\\Delta R = {card['total']:.4f}$)", size=DIAGRAM_HEADING_SIZE, ha="center")
     _draw_channel_bar(panel, card)
 
-    cut = card["cut_witnesses"][0]
-    cut_source, cut_target = cut["changed_edges"][0]
-    target_exposure_drop = next(effect["delta_exposure"] for effect in card["asset_effects"]
-                                if effect["asset"] == cut["asset"])
+    cut = next(w for w in card["cut_witnesses"] if tuple(w["path"]) == ("EXT", "fw_ext", "dns"))
     _accent_card(panel, 5.5, 51.0, 174.0, 32.5, TEAL, TEAL_TINT)
-    _label(panel, 11.5, 77.3, f"Network Cut Witness ({cut_source}{THIN_ARROW}{cut_target})",
+    _label(panel, 11.5, 77.3, "Network cut on fw_ext" + THIN_ARROW + "dns",
            size=DIAGRAM_HEADING_SIZE, color=TEAL, weight="bold")
-    _label(panel, 11.5, 68.2, "Route " + THIN_ARROW.join(cut["path"]))
-    _label(panel, 11.5, 59.1,
-           f"path prob {cut['probability_before']:.3f}{THIN_ARROW}"
-           f"{cut['same_path_probability_after']:.3f};  target {cut['asset'].upper()} "
-           f"$\\Delta E_{{\\mathrm{{net}}}} = {target_exposure_drop:.4f}$")
+    _label(panel, 11.5, 68.2, "Route  " + THIN_ARROW.join(cut["path"]))
+    _label(panel, 11.5, 59.1, f"Path probability  {cut['probability_before']:.4f}"
+           f"{THIN_ARROW}{cut['same_path_probability_after']:.4f}")
 
-    cascade = card["dependency_witnesses"][0]
     _accent_card(panel, 5.5, 16.0, 174.0, 32.5, AMBER, AMBER_TINT)
     _label(panel, 11.5, 42.3, f"Cross-Host Cascade Witness ($Q = {cascade['attenuation']:.3f}$)",
            size=DIAGRAM_HEADING_SIZE, color=AMBER_TEXT, weight="bold")
@@ -430,19 +387,17 @@ def _draw_engine_stages(panel):
 def _architecture(walks, root):
     es = walks["ES"]
     ranked_instances = len(es["instance_ranking"])
-    ranking_by_id = {}
-    for instance in es["instance_ranking"]:
-        ranking_by_id[instance["id"]] = instance
-    card_row = ranking_by_id[CARD_ACTION]
-    sibling_row = ranking_by_id[SIBLING_ACTION]
+    ranking_by_id = {row["id"]: row for row in es["instance_ranking"]}
+    card = es["explanation_cards"][CARD_ACTION]
+    cascade = next(w for w in card["dependency_witnesses"]
+                   if tuple(w["path"]) == ("dns.bind", "app.weblogic"))
 
     fig = _new_figure(ARCHITECTURE_HEIGHT)
     system_view = _diagram_panel(fig, 1.5, 191.0, "(a) Dual-Graph System View (ES Snapshot)")
     _draw_communication_graph(system_view)
-    _draw_propagation_graph(system_view, card_row, sibling_row, ranked_instances)
+    _draw_propagation_graph(system_view, ranking_by_id, cascade)
     explanation_card = _diagram_panel(fig, 194.5, 185.0, "(b) Counterfactual Explanation Card")
-    _draw_explanation_card(explanation_card, es["explanation_cards"][CARD_ACTION], card_row,
-                           sibling_row, ranked_instances)
+    _draw_explanation_card(explanation_card, card, ranking_by_id[CARD_ACTION], ranked_instances, cascade)
     engine = _diagram_panel(fig, 381.5, 132.5, "(c) Exact Incremental &\nGuarded Engine")
     _draw_engine_stages(engine)
     _save(fig, root, "fig_architecture",
@@ -543,7 +498,7 @@ def _aurc(curve_rows, root):
 def _np(factorial, walks, root):
     fig = _new_figure(NP_HEIGHT)
     effects_ax = _add_axes(fig, 62.0, 27.0, 140.0, 84.0)
-    patches_ax = _add_axes(fig, 286.0, 27.0, 221.0, 84.0)
+    patches_ax = _add_axes(fig, 286.0, 27.0, 221.0, 69.0)
     _style_axes(effects_ax, "x")
     _style_axes(patches_ax, "x")
 
@@ -603,9 +558,10 @@ def _np(factorial, walks, root):
     for _channel_key, color, channel_label, hatch in channels:
         channel_handles.append(Patch(facecolor=color, hatch=hatch, edgecolor="white",
                                      linewidth=.5, label=channel_label))
-    patches_ax.legend(handles=channel_handles, loc="lower right", frameon=False,
+    patches_ax.legend(handles=channel_handles, loc="lower center", bbox_to_anchor=(.46, .96),
+                      ncol=3, fontsize=6.7, columnspacing=1, frameon=False,
                       handlelength=1.5, handleheight=.85, labelspacing=.3, borderaxespad=.1)
-    _panel_title(fig, patches_ax, "(b) NP-1 three-channel patch decompositions", 212.0)
+    _panel_title(fig, effects_ax, "(b) NP-1 three-channel patch decompositions", 212.0)
     _save(fig, root, "fig_np_explainability", "NP factorial contrasts and patch risk decomposition")
 
 
@@ -622,10 +578,13 @@ def _draw_ablation_forest(ax, ablations):
         "Uniform-Centrality": "Uniform centrality",
         "Same-Host-Cascade": "Same-host cascade",
         "No-Dependency-Graph": "No cascade term",
+        "True-No-Dependency-Graph": "No dependency graph",
+        "Threshold-055": r"Target cutoff $\eta_{\mathrm{crit}} = 0.55$",
     }
     deltas = []
     for row in ablations:
         if (row["scenario"] == "Enterprise-120" and row["endpoint"] == "business_loss"
+                and row.get("prior", "VulRG-EL") == "VulRG-EL"
                 and row["statistic"] == "delta_vs_full" and row["ablation"] in ablation_labels):
             deltas.append(row)
     deltas.sort(key=itemgetter("mean"), reverse=True)
@@ -638,7 +597,7 @@ def _draw_ablation_forest(ax, ablations):
         widest_upper = max(widest_upper, upper)
         degrades_loss = lower > 0
         color = VERMILION if degrades_loss else SLATE
-        ax.errorbar(mean, position, xerr=[[mean - lower], [upper - mean]], fmt="o", color=color,
+        ax.errorbar(mean, position, xerr=[[max(0, mean - lower)], [max(0, upper - mean)]], fmt="o", color=color,
                     markersize=4.2, markeredgecolor="white", markeredgewidth=.5,
                     elinewidth=1.15, capsize=2.2, capthick=1.0)
         if degrades_loss:
@@ -646,7 +605,7 @@ def _draw_ablation_forest(ax, ablations):
                         textcoords="offset points", ha="left", va="center",
                         fontsize=TICK_LABEL_SIZE, weight="bold", color=VERMILION)
     ax.axvline(0, color=SLATE, linewidth=.8, linestyle=DASHED)
-    ax.set_xlim(-.9, widest_upper + 2.0)
+    ax.set_xlim(min(-.9, min(d["lower_95"] for d in deltas) * 100 - .3), widest_upper + 2.0)
     ax.set_ylim(len(row_labels) - .4, -.6)
     ax.set_yticks(range(len(row_labels)), row_labels)
     ax.tick_params(axis="y", length=0)
@@ -679,7 +638,7 @@ def _draw_prior_dumbbells(ax, priors):
     ax.set_yticks(range(len(prior_labels)), prior_labels.values())
     ax.tick_params(axis="y", length=0)
     ax.set_ylim(len(prior_labels) - .45, -.75)
-    ax.set_xlim(.123, .193)
+    ax.margins(x=.15)
     ax.set_xlabel("Business loss AURC")
     marker_handles = [
         Line2D([0], [0], marker="o", color="none", markerfacecolor="white",
@@ -693,8 +652,9 @@ def _draw_prior_dumbbells(ax, priors):
 
 def _ablation(ablations, priors, root):
     fig = _new_figure(ABLATION_HEIGHT)
-    forest_ax = _add_axes(fig, 106.0, 27.0, 144.0, 94.0)
-    dumbbell_ax = _add_axes(fig, 306.0, 27.0, 201.0, 94.0)
+    height = _figure_height_points(fig) - 44
+    forest_ax = _add_axes(fig, 106.0, 27.0, 144.0, height)
+    dumbbell_ax = _add_axes(fig, 306.0, 27.0, 201.0, height)
     _style_axes(forest_ax, "x")
     _style_axes(dumbbell_ax, "x")
     _draw_ablation_forest(forest_ax, ablations)
@@ -875,11 +835,11 @@ def _series_handle(label, color, marker, linestyle):
 
 
 def _draw_threat_regime(ax, regime_rows):
-    """ES compromise AURC as the internal assumed-breach foothold rate rises."""
+    """ES business loss AURC as the internal assumed-breach foothold rate rises."""
     aurc_by_series = defaultdict(dict)
     for row in regime_rows:
         if (row["scenario"] == "ES" and row["statistic"] == "aurc"
-                and row["endpoint"] == "critical_compromise"):
+                and row["endpoint"] == "business_loss"):
             aurc_by_series[row["policy"], row["network_mix"]][row["pi"]] = row["mean"]
 
     foothold_rates = (0.0, 0.25, 0.5, 0.75)
@@ -904,7 +864,7 @@ def _draw_threat_regime(ax, regime_rows):
     ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
     ax.set_xlabel(r"Assumed-breach foothold rate $\pi$")
-    ax.set_ylabel("Compromise AURC", labelpad=2)
+    ax.set_ylabel("Business loss AURC", labelpad=2)
 
 
 def _draw_noise_robustness(ax, noise_rows):
@@ -942,7 +902,7 @@ def _draw_noise_robustness(ax, noise_rows):
     _side_legend(ax, reference_handles, "Graph-free", .36)
     ax.set_xticks(noise_rates)
     ax.set_xlim(-.02, .32)
-    ax.set_ylim(.129, .165)
+    ax.margins(y=.12)
     ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.set_xlabel("Dual-graph perturbation rate $p$")
     ax.set_ylabel("Business loss AURC", labelpad=2)
@@ -961,7 +921,60 @@ def _regime_and_noise(regime_rows, noise_rows, root):
     _save(fig, root, "fig_regime_noise", "Threat-regime alignment and inventory noise robustness")
 
 
+def _e7_architecture(arch_rows, fanout_rows, root):
+    fig = _new_figure(E7_HEIGHT)
+    architecture = _add_axes(fig, 34, 36, 212, 74)
+    sweep = _add_axes(fig, 297, 36, 210, 74)
+    for ax in (architecture, sweep):
+        _style_axes(ax)
+    _panel_title(fig, architecture, "(a) Controlled 3-architecture comparison (Enterprise-120)", 2, 6.7)
+    _panel_title(fig, sweep, "(b) Shared-service fan-out dose-response (Full minus No-DepGraph)", 235, 6.7)
+    policies = (
+        ("Prior-Only", "Prior-Only", SLATE, "s"),
+        ("Attack-Only (lambda=1, No-DepGraph)", "Attack-Only", AMBER, "^"),
+        ("Network+BizCrit (No-DepGraph)", "No-DepGraph", VERMILION, "D"),
+        ("Full-VulRG", "Full-VulRG", BLUE, "o"),
+        ("Full-VulRG (r_D=0.25)", r"Full-VulRG ($\gamma_{\rm red}=0.25$)", TEAL, "P"),
+    )
+    rows = {(r["architecture"], r["policy"]): r for r in arch_rows
+            if r["mode"] == "instance" and r["endpoint"] == "business_loss"
+            and r["statistic"] == "aurc" and r["prior"] == "Pure-EPSS"}
+    for i, (key, label, color, marker) in enumerate(policies):
+        for j, arch in enumerate(("isolated", "shared_spof", "shared_redundant")):
+            if i == 4 and j != 2:
+                continue
+            row = rows[arch, key]
+            y = row["mean"]
+            architecture.errorbar(j + (i - (2 if j == 2 else 1.5)) * .15, y,
+                                  yerr=[[y - row["lower_95"]], [row["upper_95"] - y]],
+                                  fmt=marker, color=color, ms=3.6, lw=1, capsize=2)
+    architecture.set_xticks(range(3), ["Isolated", "Shared-SPOF (F=8)", "Shared-Redundant (F=8)"],
+                            fontsize=6.2)
+    architecture.set_xlim(-.39, 2.53)
+    architecture.set_ylabel("Business loss AURC", fontsize=6.8, labelpad=1)
+    handles = [Line2D([], [], color=color, marker=marker, ls="", ms=4, label=label)
+               for _, label, color, marker in policies]
+    architecture.legend(handles=handles, frameon=False, ncol=3, loc="upper center",
+                        bbox_to_anchor=(.46, -.16), columnspacing=1, handletextpad=.2,
+                        handlelength=1, fontsize=6.5, labelspacing=.35)
+    sweep.axhline(0, color=SLATE, linestyle=DASHED, lw=.85)
+    for prior, marker, color, style in (("Pure-EPSS", "o", BLUE, "-"), ("VulRG-EL", "^", VERMILION, "--")):
+        paired = sorted((r for r in fanout_rows if r["mode"] == "instance"
+                         and r["endpoint"] == "business_loss" and r["prior"] == prior
+                         and r["statistic"] == "full_minus_no_dep"), key=itemgetter("shared_fanout"))
+        x = [r["shared_fanout"] for r in paired]
+        mean, low, high = ([r[key] * 100 for r in paired] for key in ("mean", "lower_95", "upper_95"))
+        sweep.fill_between(x, low, high, color=color, alpha=.18, linewidth=0)
+        sweep.plot(x, mean, marker=marker, color=color, ls=style, lw=1, ms=3.4, label=prior)
+    sweep.set_xticks(x)
+    sweep.set_ylabel("Loss difference (pp)", fontsize=7, labelpad=2)
+    sweep.set_xlabel("Shared-service fan-out (consumer pods)", fontsize=7)
+    sweep.legend(frameon=False, loc="lower left")
+    _save(fig, root, "fig_e7_architecture", "Shared-service architecture and paired fan-out effects")
+
+
 def render_all(results, root):
+    root.mkdir(parents=True, exist_ok=True)
     with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 8, "axes.labelsize": 8,
                          "xtick.labelsize": TICK_LABEL_SIZE, "ytick.labelsize": TICK_LABEL_SIZE,
                          "legend.fontsize": TICK_LABEL_SIZE, "pdf.fonttype": 42,
@@ -971,6 +984,8 @@ def render_all(results, root):
                          "xtick.major.size": 2.6, "ytick.major.size": 2.6,
                          "xtick.color": INK, "ytick.color": INK, "hatch.linewidth": .7,
                          "text.color": INK, "axes.labelcolor": INK}):
+        if all((results / f"{name}.json").exists() for name in ("e7_architecture", "e7_fanout")):
+            _e7_architecture(_read(results, "e7_architecture"), _read(results, "e7_fanout"), root)
         walks = _read(results, "walkthrough")
         _architecture(walks, root)
         _aurc(_read(results, "e1_curves"), root)
@@ -983,13 +998,9 @@ def render_all(results, root):
 
 
 if __name__ == "__main__":
-    import argparse
-
     project = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--results", type=Path, default=project / "results", help="Results directory")
+    parser.add_argument("--results", type=Path, default=project / "results")
     parser.add_argument("--output", type=Path, default=None, help="Output directory for generated PDF figures")
-    args = parser.parse_args()
-    out_dir = args.output or (args.results / "figures")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    render_all(args.results, out_dir)
+    options = parser.parse_args()
+    render_all(options.results, options.output)

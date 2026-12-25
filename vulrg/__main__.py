@@ -44,7 +44,7 @@ def run_cli(scenario_name: str, mode: str = "instance", prior: str = "VulRG-EL",
     print(f"VulRG | scenario {scenario.id} | snapshot {scenario.snapshot_date} | mode {mode} | prior {prior}")
     print(
         f"Inventory: {len(scenario.assets)} assets, {len(scenario.components)} components, "
-        f"{len(scenario.vulnerabilities)} vulnerability instances, {len(model.targets)} high-value targets"
+        f"{len(scenario.vulnerabilities)} vulnerability instances, {len(model.targets)} network targets"
     )
     print(
         f"Initial system risk: direct {initial.direct:.4f} | indirect {initial.indirect:.4f} | "
