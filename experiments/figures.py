@@ -117,10 +117,10 @@ SENSITIVITY_PANELS = (
     ("propagation_weights", r"(e) Propagation weight $\delta$", 0.5),
     ("joint_random", "(f) Joint perturbation draws", None),
 )
-KENDALL_LIMITS = (0.70, 1.03)
+KENDALL_LIMITS = (0.62, 1.03)
 KENDALL_TICKS = (0.7, 0.8, 0.9, 1.0)
-LOSS_AURC_LIMITS = (0.112, 0.205)
-LOSS_AURC_TICKS = (0.12, 0.15, 0.18, 0.20)
+LOSS_AURC_LIMITS = (0.11, 0.24)
+LOSS_AURC_TICKS = (0.12, 0.16, 0.20, 0.24)
 
 
 def _read(root, filename):
@@ -498,8 +498,8 @@ def _aurc(curve_rows, root):
 
     fig = _new_figure(AURC_HEIGHT)
     # The right margin leaves room for the last column title, which is wider than its panel.
-    grid_left, grid_bottom, panel_width, panel_height = 38.0, 25.0, 70.0, 66.0
-    column_gap, row_gap = 27.0, 9.0
+    grid_left, grid_bottom, panel_width, panel_height = 36.0, 25.0, 66.0, 66.0
+    column_gap, row_gap = 30.0, 9.0
     for column, (scenario, column_title) in enumerate(zip(scenarios, column_titles, strict=True)):
         for row_index, (endpoint, axis_label) in enumerate(endpoints):
             is_bottom_row = row_index == len(endpoints) - 1
@@ -510,7 +510,7 @@ def _aurc(curve_rows, root):
             peak = _plot_budget_curves(ax, curves, scenario, endpoint)
             ax.set_xlim(-.03, 1.03)
             ax.set_ylim(-.035 * peak, 1.07 * peak)
-            ax.set_xticks([0, .2, .4, .6, .8, 1])
+            ax.set_xticks([0, .25, .5, .75, 1])
             ax.xaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0, symbol=""))
             ax.tick_params(axis="x", labelbottom=is_bottom_row, pad=2, labelsize=DENSE_TICK_LABEL_SIZE)
             ax.tick_params(axis="y", pad=1.5)
@@ -565,7 +565,7 @@ def _np(factorial, walks, root):
     # The joint change is the sum of the three contrasts above the rule.
     effects_ax.axhline(len(contrasts) - 1.5, color=SILVER, linewidth=.6, linestyle=DOTTED)
     effects_ax.axvline(0, color=SLATE, linewidth=.7)
-    effects_ax.set_xlim(1.30 * largest_drop, -.04 * largest_drop)
+    effects_ax.set_xlim(1.36 * largest_drop, -.04 * largest_drop)
     effects_ax.set_yticks(range(len(contrast_labels)), contrast_labels)
     effects_ax.tick_params(axis="y", length=0)
     effects_ax.invert_yaxis()
@@ -706,13 +706,13 @@ def _ablation(ablations, priors, root):
 
 # --- Fig. 5: parameter sensitivity ----------------------------------------------------
 
-def _plot_interval_series(ax, x_values, settings, metric, color, marker):
+def _plot_interval_series(ax, x_values, settings, metric, color, marker, ribbon_alpha=.14):
     means, lower_bounds, upper_bounds = [], [], []
     for setting in settings:
         means.append(setting[metric + "_mean"])
         lower_bounds.append(setting[metric + "_lower_95"])
         upper_bounds.append(setting[metric + "_upper_95"])
-    ax.fill_between(x_values, lower_bounds, upper_bounds, color=color, alpha=.14, linewidth=0)
+    ax.fill_between(x_values, lower_bounds, upper_bounds, color=color, alpha=ribbon_alpha, linewidth=0)
     ax.plot(x_values, means, color=color, marker=marker, markersize=3.0, linewidth=1.2,
             markeredgecolor="white", markeredgewidth=.4)
 
@@ -748,8 +748,8 @@ def _sensitivity(sensitivity_rows, root):
         if default_value is not None:
             kendall_ax.axvline(default_value, color=SILVER, linewidth=.8, linestyle=DOTTED,
                                zorder=1)
-        _plot_interval_series(kendall_ax, x_values, settings, "kendall", BLUE, "o")
-        _plot_interval_series(loss_ax, x_values, settings, "curve_business_loss", VERMILION, "^")
+        _plot_interval_series(kendall_ax, x_values, settings, "kendall", BLUE, "o", .14)
+        _plot_interval_series(loss_ax, x_values, settings, "curve_business_loss", VERMILION, "^", .10)
 
         kendall_ax.set_xticks([1, 5, 10, 15, 20] if parameter == "joint_random" else x_values)
         kendall_ax.xaxis.set_major_formatter(FuncFormatter(_format_compact))
@@ -950,14 +950,14 @@ def _draw_noise_robustness(ax, noise_rows):
 
 def _regime_and_noise(regime_rows, noise_rows, root):
     fig = _new_figure(REGIME_NOISE_HEIGHT)
-    regime_ax = _add_axes(fig, 40.0, 28.0, 116.0, 90.0)
-    noise_ax = _add_axes(fig, 300.0, 28.0, 116.0, 90.0)
+    regime_ax = _add_axes(fig, 40.0, 28.0, 114.0, 90.0)
+    noise_ax = _add_axes(fig, 292.0, 28.0, 114.0, 90.0)
     _style_axes(regime_ax)
     _style_axes(noise_ax)
     _draw_threat_regime(regime_ax, regime_rows)
     _draw_noise_robustness(noise_ax, noise_rows)
     _panel_title(fig, regime_ax, "(a) Assumed-breach alignment (ES)", 3.0)
-    _panel_title(fig, noise_ax, "(b) Observed dual-graph noise robustness (Enterprise-120)", 261.0)
+    _panel_title(fig, noise_ax, "(b) Dual-graph noise robustness (Enterprise-120)", 254.0)
     _save(fig, root, "fig_regime_noise", "Threat-regime alignment and inventory noise robustness")
 
 
