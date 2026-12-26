@@ -943,6 +943,7 @@ def _e7_architecture(arch_rows, fanout_rows, contrasts, root):
     names = ("isolated", "shared_spof", "shared_transitive", "shared_redundant")
     policies = (("Network+BizCrit (No-DepGraph)", "No-DepGraph", SLATE, "s"),
                 ("Direct-Consumer (1-Hop)", "Direct-1Hop", VERMILION, "^"),
+                ("Multi-Hop (Uniform-Cent)", "3-Hop (Unif)", "#854E99", "v"),
                 ("Full-VulRG", "Full-VulRG", BLUE, "o"), ("Oracle-Index", "Oracle-Index", TEAL, "D"))
 
     def points(ax, x, records, scale, color, marker, label):
@@ -951,11 +952,11 @@ def _e7_architecture(arch_rows, fanout_rows, contrasts, root):
                     ms=3.4, lw=.85, label=label)
 
     for i, (key, label, color, marker) in enumerate(policies):
-        points(design, np.arange(4) + (i - 1.5) * .19, [rows[a, key] for a in names], 1, color, marker, label)
+        points(design, np.arange(4) + (i - 2) * .16, [rows[a, key] for a in names], 1, color, marker, label)
     design.set_xticks(range(4), ("Isolated", "1-Hop\nSPOF", "2-Hop\nTransitive", "4-Replica\nHA"))
     design.set_ylabel("Loss AURC", fontsize=7, labelpad=1)
-    design.legend(frameon=False, ncol=2, loc="upper center", bbox_to_anchor=(.5, -.225),
-                  columnspacing=1, handletextpad=.3, handlelength=1, fontsize=6.5, labelspacing=.25)
+    design.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(.5, -.225),
+                  columnspacing=.85, handletextpad=.28, handlelength=.85, fontsize=6.4, labelspacing=.25)
     for ax in (sweep, packages):
         ax.axhline(0, color=SLATE, linestyle=DASHED, lw=.85)
         ax.set_ylabel("Loss difference (pp)", fontsize=7, labelpad=1)

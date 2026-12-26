@@ -15,10 +15,18 @@ ATTACK = "Attack-Only (lambda=1, No-DepGraph)"
 ILLATION = "EPSS-ILLATION"
 CALIBRATED = "Full-VulRG (r_D=0.25)"
 DIRECT_1HOP = "Direct-Consumer (1-Hop)"
+HOP1_CENT = "One-Hop+DepCentrality"
+MULTIHOP_UNIF = "Multi-Hop (Uniform-Cent)"
 ORACLE = "Oracle-Index"
 SWEEP = (FULL, DIRECT_1HOP, NO_DEP, ATTACK, ILLATION)
-CONTRASTS = {NO_DEP: "full_minus_no_dep", DIRECT_1HOP: "full_minus_direct_1hop",
-             ORACLE: "full_minus_oracle"}
+CONTRASTS = {
+    (FULL, NO_DEP): "full_minus_no_dep",
+    (FULL, DIRECT_1HOP): "full_minus_direct_1hop",
+    (FULL, ORACLE): "full_minus_oracle",
+    (FULL, HOP1_CENT): "full_minus_hop1_cent",
+    (MULTIHOP_UNIF, DIRECT_1HOP): "multihop_unif_minus_direct_1hop",
+    (FULL, MULTIHOP_UNIF): "full_minus_multihop_unif",
+}
 BASE = Config(no_dependency=True, cascade_mode="none", uniform_centrality=True)
 SETTINGS = {
     "Prior-Only": None,
@@ -29,6 +37,8 @@ SETTINGS = {
     "Network+BizCrit+DepCentrality": replace(BASE, uniform_centrality=False),
     DIRECT_1HOP: replace(BASE, no_dependency=False, cascade_mode="cross_host",
                          max_cascade_hops=1, uniform_centrality=True),
+    HOP1_CENT: Config(max_cascade_hops=1, uniform_centrality=False),
+    MULTIHOP_UNIF: Config(max_cascade_hops=3, uniform_centrality=True),
     FULL: Config(),
     ORACLE: Config(),
     ILLATION: Config(prior="Pure-EPSS"),
@@ -127,12 +137,10 @@ def aggregate(records, draws):
                 architectures.extend(values)
             if in_sweep:
                 sweep.extend(row | {"architecture": "shared_spof"} for row in values)
-            if policy != FULL:
-                continue
-            for comparator, statistic in CONTRASTS.items():
-                if not main and comparator != NO_DEP:
+            for (left, comparator), statistic in CONTRASTS.items():
+                if policy != left or (not main and comparator != NO_DEP):
                     continue
-                paired = [paired_difference(s[architecture, fanout, FULL],
+                paired = [paired_difference(s[architecture, fanout, left],
                                             s[architecture, fanout, comparator], "aurc") for s in systems]
                 labels = info | dict(statistic=statistic, comparator=comparator)
                 differences = _scalar_rows(paired, draws, "aurc", labels)

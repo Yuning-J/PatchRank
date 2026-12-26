@@ -19,10 +19,13 @@ def _interval(row, scale=1):
     return f"{scale * row['mean']:.4f} [{scale * row[low_key]:.4f}, {scale * row[high_key]:.4f}]"
 
 
-def _architecture_rows(rows, label, scale=1):
+def _architecture_rows(rows, scale=1):
     values = {}
     for row in rows:
-        key = row["mode"], row["prior"], row["architecture"], row[label]
+        policy = row["policy"]
+        if "comparator" in row:
+            policy += f" minus {row['comparator']}"
+        key = row["mode"], row["prior"], row["architecture"], policy
         values.setdefault(key, {})[row["endpoint"]] = _interval(row, scale)
     for (mode, prior, name, policy), pair in values.items():
         yield (f"| {mode} | {prior} | {name} | {policy} | {pair['critical_compromise']} "
@@ -336,10 +339,15 @@ def write_report(root):
                   f"Of {len(audit)} single-finding changes, switching off foothold capability for "
                   f"{dns['id']} moves the finding from rank {dns['rank_before']} to {dns['rank_after']} "
                   f"and its index reduction from {dns['delta_before']:.4f} to {dns['delta_after']:.4f}.", "",
-                  "The DoS truth retains remote disruption and the original numeric scores. "
-                  "Regret is the paired AURC difference from the planner with the matching assumption. "
-                  "Negative values indicate lower simulated residual risk under the other assumption.", "",
-                  "| Prior | Planner | Truth | Endpoint | AURC [95% CI] | Regret (pp) [95% CI] |",
+                  "The DoS-only truth retains remote disruption and the original numeric scores."]
+        for row in advisory:
+            if row["statistic"] == "single_finding_remote_dos":
+                lines += ["", f"With dos_only_remote_reach and {row['prior']}, external delivery "
+                          f"({row['r_ext']:.6f}) raises BIND to rank {row['rank_after']} with an index "
+                          f"reduction of {row['delta_after']:.4f} and network credit of {row['network_after']:.4f}."]
+        lines += ["", "Paired differences use assumed_rce_fh1 for RCE truth and dos_only_fh0 for "
+                  "DoS-only truth as references. Negative values indicate lower simulated residual risk.", "",
+                  "| Prior | Planner | Truth | Endpoint | AURC [95% CI] | Diff. vs matched (pp) [95% CI] |",
                   "|---|---|---|---|---:|---:|"]
         for row in advisory:
             if row["statistic"] == "aurc":
@@ -353,6 +361,9 @@ def write_report(root):
                   "All four shared designs serve the same 24 consumers in pods 4 through 11. "
                   "The transitive design places a broker between consumers and the core. "
                   "The DoS control replaces the co-located RCE on each of four provider components. "
+                  "Direct-Consumer (1-Hop) and Multi-Hop (Uniform-Cent) use uniform centrality at "
+                  "depths 1 and 3. One-Hop+DepCentrality and Full-VulRG use graph centrality at "
+                  "the same respective depths. "
                   "Oracle-Index optimizes the index independently at each budget. "
                   "The calibrated model multiplies grouped dependency weights by 0.25. "
                   "The simulator requires all replicas in a group to fail. "
@@ -362,15 +373,15 @@ def write_report(root):
                       "It cannot estimate variation between inventories.", ""]
         lines += ["| Mode | Prior | Architecture | Policy | Compromise AURC [95% CI] | Loss AURC [95% CI] |",
                   "|---|---|---|---|---:|---:|"]
-        lines.extend(_architecture_rows(architecture, "policy"))
+        lines.extend(_architecture_rows(architecture))
         contrasts = _read_optional(root, "e7_contrasts")
         if contrasts:
-            lines += ["", "### Full-VulRG minus matched controls", "",
+            lines += ["", "### Paired policy contrasts", "",
                       "Each difference pairs trial draws within a seed before resampling seeds. "
-                      "Negative differences favor Full-VulRG.", "",
-                      "| Mode | Prior | Architecture | Comparator | Compromise (pp) [95% CI] | Loss (pp) [95% CI] |",
+                      "Negative differences favor the first policy.", "",
+                      "| Mode | Prior | Architecture | Policy minus comparator | Compromise (pp) [95% CI] | Loss (pp) [95% CI] |",
                       "|---|---|---|---|---:|---:|"]
-            lines.extend(_architecture_rows(contrasts, "comparator", 100))
+            lines.extend(_architecture_rows(contrasts, 100))
         lines += ["", "### Full-VulRG minus Network+BizCrit without the dependency graph", "",
                   "| Mode | Prior | Shared pods | Endpoint | Paired AURC difference [95% CI] |",
                   "|---|---|---:|---|---:|"]

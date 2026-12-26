@@ -128,21 +128,33 @@ def es_advisory_sensitivity(scenarios_dir, trials=5000, draws=1000):
     seed = 50231
     bootstrap = TrialBootstrap(trials, draws, BOOTSTRAP_SEED + seed)
     assumptions = {"assumed_rce_fh1": es, "dos_only_fh0": without_foothold(key)}
+    dos_scenario = without_foothold(key, dos=True)
+    remote_label = "dos_only_remote_reach"
+    # Append the extra planner after the original audit and paired matrix.
+    remote_rows = []
     truths = {"truth_rce": ("assumed_rce_fh1", es),
-              "truth_dos_only": ("dos_only_fh0", without_foothold(key, dos=True))}
+              "truth_dos_only": ("dos_only_fh0", dos_scenario)}
     for prior in ("VulRG-EL", "Pure-EPSS"):
         plans = {label: _portfolios("VulRG-Seq", RiskModel(scenario, _make_config(prior=prior)),
                                     actions, budgets) for label, scenario in assumptions.items()}
+        remote = RiskModel(dos_scenario, _make_config(prior=prior, remote_dos_reachability=True))
+        rank = next(i for i, a in enumerate(static_order(remote, actions), 1) if a.id == key)
+        delta = IncrementalEvaluator(remote).marginal([key])
+        remote_rows.append(dict(statistic="single_finding_remote_dos", id=key, mode="instance",
+                                prior=prior, planner=remote_label, rank_after=rank, delta_after=delta.total,
+                                network_after=delta.network, r_ext=remote.r_ext[es.vulnerabilities[key].component]))
+        plans[remote_label] = _portfolios("VulRG-Seq", remote, actions, budgets)
         for truth, (matched, scenario) in truths.items():
             simulator = Simulator(scenario, seed, trials)
             curves = {label: _curve(simulator, plan, bootstrap) for label, plan in plans.items()}
             for planner, curve in curves.items():
+                target = remote_rows if planner == remote_label else rows
                 diff = paired_difference(curve, curves[matched], "aurc")
                 for i, endpoint in enumerate(METRICS):
                     regret = interval(diff["aurc"][i], diff["aurc_draws"][i])
-                    rows.append(dict(statistic="aurc", id=key, mode="instance", prior=prior,
-                                     planner=planner, truth=truth, endpoint=endpoint,
-                                     **interval(curve["aurc"][i], curve["aurc_draws"][i]),
-                                     regret=regret["mean"], regret_lower_95=regret["lower_95"],
-                                     regret_upper_95=regret["upper_95"]))
-    return rows
+                    target.append(dict(statistic="aurc", id=key, mode="instance", prior=prior,
+                                       planner=planner, truth=truth, endpoint=endpoint,
+                                       **interval(curve["aurc"][i], curve["aurc_draws"][i]),
+                                       regret=regret["mean"], regret_lower_95=regret["lower_95"],
+                                       regret_upper_95=regret["upper_95"]))
+    return rows + remote_rows

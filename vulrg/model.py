@@ -1,7 +1,7 @@
 """Dual-graph model. The frozen inventory and criticalities survive patching."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import pairwise
 import math
@@ -10,7 +10,7 @@ import networkx as nx
 
 from .paths import noisy_or, yen
 from .priors import DEFAULT_WEIGHTS, PRIORS, likelihood
-from .scenario import EXT, FOOTHOLD_MODES, can_gain_foothold, group
+from .scenario import EXT, FOOTHOLD_MODES, can_gain_foothold, can_remotely_disrupt, group
 
 EPSILON = 1e-6
 CASCADE_MODES = ("cross_host", "same_host", "legacy_pl", "none")
@@ -40,6 +40,7 @@ class Config:
     respect_forwarding: bool = True
     foothold_mode: str = "annotated"
     redundancy_factor: float = 1.0
+    remote_dos_reachability: bool = False
 
     def __post_init__(self):
         for weights, length in ((self.el_weights, 3), (self.propagation_weights, 2),
@@ -57,7 +58,8 @@ class Config:
                 or self.foothold_mode not in FOOTHOLD_MODES
                 or not 0 <= self.redundancy_factor <= 1
                 or type(self.max_cascade_hops) is not int or self.max_cascade_hops < 1
-                or type(self.respect_forwarding) is not bool):
+                or type(self.respect_forwarding) is not bool
+                or type(self.remote_dos_reachability) is not bool):
             raise ValueError("Invalid model settings")
 
     @property
@@ -269,11 +271,49 @@ class RiskModel:
                     self.forwarding_weights[pair] = -math.log(self.edge_probability(edge, 1.0))
         self.phi = 1.0
         baseline = self.full(())
-        if baseline.network > 0:
-            self.phi = baseline.host_total / max(baseline.network, EPSILON)
+        if config.remote_dos_reachability:
+            self.r_ext = self._external_delivery()
+            self._weight_remote_disruptions(self._baseline_scale(baseline))
+            baseline = self.full(())
+        self.phi = self._baseline_scale(baseline)
         self.initial = self._state(baseline.patched, baseline.hosts, baseline.exploits,
                                    baseline.weights, baseline.paths, baseline.exposure,
                                    baseline.transit_weights)
+
+    @staticmethod
+    def _baseline_scale(state):
+        return state.host_total / max(state.network, EPSILON) if state.network > 0 else 1.0
+
+    def _external_delivery(self):
+        """Compute external delivery via forwarding paths and an exposed final link."""
+        adjacency = {node: [] for node in self.network_graph}
+        for source, target in self.forwarding_weights:
+            adjacency[source].append(target)
+        reach = {EXT: 1.0}
+        for asset in self.scenario.assets:
+            reach[asset] = noisy_or(yen(adjacency, self.forwarding_weights, EXT, asset, self.config.k))
+
+        delivery = {}
+        for cid, component in self.scenario.components.items():
+            links = (self.links[pair] for pair in self.incoming.get(component.asset, ()))
+            delivery[cid] = 1.0 - math.prod(
+                1.0 - reach[edge.source] * self.edge_probability(edge, 1.0)
+                for edge in links if reach[edge.source] > 0
+                and (not edge.exposed_components or cid in edge.exposed_components))
+        return delivery
+
+    def _weight_remote_disruptions(self, phi0):
+        """Freeze the local multiplier once, before recomputing the final scale."""
+        for key, vuln in self.scenario.vulnerabilities.items():
+            if key in self.exploit_values or not can_remotely_disrupt(vuln):
+                continue
+            mult = 1.0 + phi0 * self.r_ext[vuln.component]
+            if mult != 1.0:
+                risk = self.risks[key]
+                downstream = tuple((path, attenuation, term * mult)
+                                   for path, attenuation, term in risk.downstream)
+                self.risks[key] = replace(risk, direct=risk.direct * mult, indirect=risk.indirect * mult,
+                                          downstream=downstream)
 
     def _instance_risks(self):
         config, scenario = self.config, self.scenario

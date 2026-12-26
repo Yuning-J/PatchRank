@@ -192,7 +192,15 @@ class ExperimentTests(unittest.TestCase):
         self.assertAlmostEqual(dns["delta_before"] - dns["delta_after"], dns["network_before"])
         cells = {(r["prior"], r["truth"], r["planner"], r["endpoint"]): r
                  for r in rows if r["statistic"] == "aurc"}
-        self.assertEqual(len(cells), 16)
+        summaries = {r["prior"]: r for r in rows if r["statistic"] == "single_finding_remote_dos"}
+        self.assertEqual({p: r["rank_after"] for p, r in summaries.items()}, {"VulRG-EL": 3, "Pure-EPSS": 4})
+        for r in summaries.values():
+            self.assertEqual((r["planner"], r["id"]), ("dos_only_remote_reach", dns["id"]))
+            self.assertEqual(r["network_after"], 0.)
+            self.assertGreater(r["r_ext"], .7)
+            self.assertGreater(r["delta_after"], dns["delta_after"])
+        self.assertEqual(len(cells), 24)
+        self.assertEqual({k[2] for k in cells}, {"assumed_rce_fh1", "dos_only_fh0", "dos_only_remote_reach"})
         for (prior, truth, planner, endpoint), r in cells.items():
             match = "assumed_rce_fh1" if truth == "truth_rce" else "dos_only_fh0"
             self.assertEqual(r["valid_draws"], 30)
@@ -332,23 +340,42 @@ class ControlledOutageTests(unittest.TestCase):
         np.testing.assert_array_equal(losses, sum(scenario.assets[a].biz_level for a in ("dns", "app", "web")))
         np.testing.assert_array_equal(sim.outcome((dos,)), 0)
 
+    def test_depth_and_centrality_factorial(self):
+        settings = architecture.SETTINGS
+        full = settings[architecture.FULL]
+        for policy, hops, uniform in ((architecture.DIRECT_1HOP, 1, True),
+                                      (architecture.HOP1_CENT, 1, False),
+                                      (architecture.MULTIHOP_UNIF, 3, True),
+                                      (architecture.FULL, 3, False)):
+            self.assertEqual(settings[policy], replace(full, max_cascade_hops=hops, uniform_centrality=uniform))
+        self.assertFalse({architecture.HOP1_CENT, architecture.MULTIHOP_UNIF}.intersection(architecture.SWEEP))
+
     def test_fanout_contrast_pairs_before_seed_resampling(self):
         records = []
         for offset in (.1, .2, .3):
             curves = {}
             for policy, value in ((architecture.FULL, offset), (architecture.NO_DEP, offset + .125),
-                                  (architecture.DIRECT_1HOP, offset + .25), (architecture.ORACLE, offset - .05)):
+                                  (architecture.DIRECT_1HOP, offset + .25), (architecture.ORACLE, offset - .05),
+                                  (architecture.HOP1_CENT, offset + .1), (architecture.MULTIHOP_UNIF, offset + .2)):
                 curves["shared_spof", 8, policy] = dict(aurc=np.full(2, value),
                                                       aurc_draws=np.full((2, 30), value))
             records.append(("instance", "Pure-EPSS", curves))
         tables = architecture.aggregate(records, 30)
         paired = [r for r in tables["e7_fanout"] if r["statistic"] == "full_minus_no_dep"]
-        self.assertEqual(len(tables["e7_contrasts"]), 6)
+        expected = {
+            "full_minus_no_dep": (architecture.FULL, architecture.NO_DEP, -.125),
+            "full_minus_direct_1hop": (architecture.FULL, architecture.DIRECT_1HOP, -.25),
+            "full_minus_oracle": (architecture.FULL, architecture.ORACLE, .05),
+            "full_minus_hop1_cent": (architecture.FULL, architecture.HOP1_CENT, -.1),
+            "multihop_unif_minus_direct_1hop": (architecture.MULTIHOP_UNIF, architecture.DIRECT_1HOP, -.05),
+            "full_minus_multihop_unif": (architecture.FULL, architecture.MULTIHOP_UNIF, -.2),
+        }
+        self.assertCountEqual([r["statistic"] for r in tables["e7_contrasts"]], list(expected) * 2)
         for row in tables["e7_contrasts"]:
-            expected = {"full_minus_no_dep": -.125, "full_minus_direct_1hop": -.25,
-                        "full_minus_oracle": .05}[row["statistic"]]
+            left, right, value = expected[row["statistic"]]
+            self.assertEqual((row["policy"], row["comparator"]), (left, right))
             for stat in ("mean", "lower_95", "upper_95"):
-                self.assertAlmostEqual(row[stat], expected)
+                self.assertAlmostEqual(row[stat], value)
         self.assertEqual(len(paired), 2)
         for row in paired:
             self.assertEqual(row["systems"], 3)

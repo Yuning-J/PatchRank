@@ -588,6 +588,76 @@ class CascadeTests(unittest.TestCase):
             active_share[name] = active / len(model.risks)
         self.assertGreater(active_share["ES"], .6)
 
+    def test_remote_dos_preserves_scores_by_default(self):
+        self.assertIs(Config().remote_dos_reachability, False)
+        for value in (0, 1, None, "False"):
+            with self.assertRaises(ValueError):
+                Config(remote_dos_reachability=value)
+        es = load_named_scenario("ES")
+        model = RiskModel(es)
+        self.assertEqual(model.initial, RiskModel(es, Config(remote_dos_reachability=False)).initial)
+        frozen = json.loads((DATA.parents[1] / "results/walkthrough.json").read_text())["ES"]
+        self.assertEqual(model.levels(model.initial)["system"], frozen["system"])
+        ev = IncrementalEvaluator(model)
+        for row in frozen["instance_ranking"]:
+            delta = model.reduction(model.initial, ev.preview([row["id"]]))
+            self.assertEqual((delta.direct, delta.indirect, delta.network, delta.total),
+                             tuple(row["delta_" + k] for k in ("direct", "indirect", "network", "system")))
+
+    def test_remote_dos_delivery_closure_and_incremental_evaluation(self):
+        es = load_named_scenario("ES")
+        key = "dns.bind:CVE-2020-8625"
+        original = es.vulnerabilities[key]
+        dos = replace(original, foothold=False, cvss_vector=original.cvss_vector.split("/C:")[0] + "/C:N/I:N/A:H")
+        scenario = replace(es, vulnerabilities=es.vulnerabilities | {key: dos})
+        config = Config(remote_dos_reachability=True)
+        base, model = RiskModel(scenario), RiskModel(scenario, config)
+        self.assertGreater(model.r_ext["dns.bind"], .7)
+        self.assertEqual(model.r_ext["dns.os"], 0.)
+        blocked = RiskModel(scenario, replace(config, respect_forwarding=False))
+        self.assertEqual(blocked.r_ext["dns.bind"], 0.)
+        legacy = RiskModel(scenario, replace(config, foothold_mode="legacy_av"))
+        self.assertEqual(legacy.risks[key], base.risks[key])
+        self.assertEqual(model.initial.network, base.initial.network)
+        self.assertAlmostEqual(model.phi * model.initial.network, model.initial.host_total, places=13)
+        self.assertEqual(IncrementalEvaluator(model).marginal([key]).network, 0.)
+        for vid, risk in model.risks.items():
+            vuln = scenario.vulnerabilities[vid]
+            mult = 1.
+            if can_remotely_disrupt(vuln) and not can_gain_foothold(vuln):
+                mult += base.phi * model.r_ext[vuln.component]
+            old = base.risks[vid]
+            self.assertEqual((risk.direct, risk.indirect), (old.direct * mult, old.indirect * mult))
+            self.assertEqual(risk.downstream, tuple((p, a, t * mult) for p, a, t in old.downstream))
+            total = math.fsum(t for _, _, t in risk.downstream) * risk.el * risk.pl * risk.impact
+            self.assertLess(abs(total - risk.indirect), 1e-15)
+
+        rng = random.Random(418)
+        self.assert_levels_close(model, model.initial)
+        for _ in range(20):
+            ev = IncrementalEvaluator(model)
+            ids = rng.sample(list(model.risks), rng.randrange(1, len(model.risks)))
+            before = ev.apply(ids[::2])
+            patches = [key, *ids[1::2]]
+            expected = model.full(set(ids) | {key})
+            self.assertLess(abs(ev.marginal(patches).total - (before.system - expected.system)), 1e-12)
+            self.assertEqual(ev.apply(patches), expected)
+            self.assert_levels_close(model, expected)
+            self.assert_card_closes(model.explain(model.initial, expected), model.initial, expected)
+
+    def test_remote_delivery_combines_forwarding_paths_and_service_links(self):
+        raw = fixture(("a", "b", "c", "d"))
+        network(raw, "EXT", "a", access=.8, forwarding=True)
+        network(raw, "EXT", "b", access=.6, forwarding=True)
+        network(raw, "a", "c", access=.5, forwarding=True)
+        network(raw, "b", "c", access=.5, forwarding=True)
+        network(raw, "c", "d", access=.9)
+        network(raw, "EXT", "d", access=.2)
+        scenario = scenario_from_dict(raw)
+        for k, reach in ((1, .4), (2, 1 - .6 * .7)):
+            model = RiskModel(scenario, Config(k=k, remote_dos_reachability=True))
+            self.assertAlmostEqual(model.r_ext["d.os"], 1 - .8 * (1 - .9 * reach))
+
     def test_levels_and_explanations_close_under_cross_host_cascade(self):
         for name, scenario in (("ES", load_scenario(DATA / "es_enterprise.json")),
                                ("Enterprise-120", scenario_from_dict(generate(120, 13100)))):
@@ -933,6 +1003,16 @@ class ThresholdOracleTests(unittest.TestCase):
             reduction = ev.marginal(patches_of(actual[b])).total
             reference = model.initial.system - model.full(patches_of(expected[b])).system
             self.assertLess(abs(reduction - reference), 1e-12)
+
+    def test_remote_dos_threshold_oracle_matches_all_subsets(self):
+        raw = diamond()
+        network(raw, "EXT", "a")
+        vulnerability(raw, "a", "s", "dos", foothold=False, cvss_vector="CVSS:3.1/AV:N/C:N/I:N/A:H")
+        scenario = scenario_from_dict(raw)
+        model = RiskModel(scenario, Config(remote_dos_reachability=True))
+        self.assertGreater(model.risks["dos"].indirect, RiskModel(scenario).risks["dos"].indirect)
+        for mode in ("instance", "bundle"):
+            self.check_oracle(model, actions_for(scenario, mode))
 
     def test_named_cases_against_all_subsets(self):
         for name in ("OpenPLC", "NP-1", "NP-1a", "NP-1b", "NP-2", "SCADA"):
