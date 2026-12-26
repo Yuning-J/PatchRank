@@ -34,16 +34,18 @@ def interval(point, draws):
                 valid_draws=int(len(valid)))
 
 
-def curve_record(trials_by_budget, trial_bootstrap):
+def curve_record(trials_by_budget, trial_bootstrap, fractions=FRACTIONS):
+    grid = np.asarray(fractions, dtype=float)
+    idx20 = 2 if fractions is FRACTIONS else int(np.argmin(np.abs(grid - .2)))
     samples = np.stack(trials_by_budget)  # budget, endpoint, trial
     points = np.mean(samples, axis=-1, dtype=float)
     draws = trial_bootstrap.means(samples)
     normalized = ratio(points, points[0])
     normalized_draws = ratio(draws, draws[0])
     return dict(raw=points, raw_draws=draws, normalized=normalized, normalized_draws=normalized_draws,
-                aurc=_trapezoid(normalized, FRACTIONS, axis=0),
-                aurc_draws=_trapezoid(normalized_draws, FRACTIONS, axis=0),
-                reduction20=1 - normalized[2], reduction20_draws=1 - normalized_draws[2])
+                aurc=_trapezoid(normalized, grid, axis=0),
+                aurc_draws=_trapezoid(normalized_draws, grid, axis=0),
+                reduction20=1 - normalized[idx20], reduction20_draws=1 - normalized_draws[idx20])
 
 
 def cluster_mean(records, statistic, draws, clusters):

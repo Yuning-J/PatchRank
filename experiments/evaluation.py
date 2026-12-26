@@ -74,9 +74,9 @@ def sensitivity_settings(random_count):
             k=int(rng.choice((1, 2, 3, 5, 10))))
 
 
-def budgets_for(actions):
+def budgets_for(actions, fractions=FRACTIONS):
     total = sum(a.cost for a in actions)
-    return tuple(math.floor(total * fraction + 1e-9) for fraction in FRACTIONS)
+    return tuple(math.floor(total * fraction + 1e-9) for fraction in fractions)
 
 
 def _patches(actions):
@@ -136,8 +136,8 @@ def _simulation_oracle(actions, budgets, planning):
     return [best[budget][1] for budget in budgets]
 
 
-def _curve(simulator, portfolios, bootstrap):
-    return curve_record([simulator.outcome(_patches(actions)) for actions in portfolios], bootstrap)
+def _curve(simulator, portfolios, bootstrap, fractions=FRACTIONS):
+    return curve_record([simulator.outcome(_patches(actions)) for actions in portfolios], bootstrap, fractions)
 
 
 MATCHED_PRIORS = ("VulRG-EL", "Pure-EPSS")

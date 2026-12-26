@@ -129,6 +129,7 @@ def benchmark(directory, workers, quick):
     summary["e6_foothold_advisory"] = noise.es_advisory_sensitivity(SCENARIOS, trials, draws)
     summary["e6_noise"] = noise.aggregate([r["noise"] for r in records if "noise" in r], draws)
     summary["e8_external_validity"] = external_validity.evaluate(quick=quick)
+    summary["e8_checkpoint_sensitivity"] = external_validity.evaluate_checkpoint_sensitivity(quick=quick)
     for name, rows in summary.items():
         table(directory, name, rows)
     tables = {}
@@ -208,6 +209,8 @@ def main():
     results.mkdir(parents=True, exist_ok=True)
     if args.stage == "external":
         table(results, "e8_external_validity", external_validity.evaluate(quick=args.quick))
+        table(results, "e8_checkpoint_sensitivity",
+              external_validity.evaluate_checkpoint_sensitivity(quick=args.quick))
         if (results / "e7_architecture.json").exists() and (results / "e5_scalability.json").exists():
             from experiments.report import write_report
             write_report(results)

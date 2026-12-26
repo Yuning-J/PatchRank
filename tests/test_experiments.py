@@ -53,6 +53,14 @@ class ExperimentTests(unittest.TestCase):
         np.testing.assert_allclose(result["reduction20"], [.5, .5], atol=1e-12)
         np.testing.assert_allclose(result["aurc"], [.575, .575], atol=1e-12)
 
+    def test_curve_record_custom_grid(self):
+        grid = np.array([0., .05, .1, .2, .3, .4, .5, .6, .7, .8, 1.])
+        samples = [np.full((2, 100), 1 - fraction) for fraction in grid]
+        result = curve_record(samples, TrialBootstrap(100, 40, 5), fractions=grid)
+        for suffix in ("", "_draws"):
+            np.testing.assert_allclose(result["aurc" + suffix], .5)
+            np.testing.assert_allclose(result["reduction20" + suffix], .2)
+
     def test_curve_record_numpy_126_fallback(self):
         # NumPy 2.4+ has removed trapz. Supply the same integration API without
         # reloading the module used by the rest of the suite.
@@ -631,6 +639,31 @@ class ExternalValidityTests(unittest.TestCase):
         np.testing.assert_array_equal(before[0], after[0])
         self.assertTrue(np.all(after[1] >= before[1]))
         self.assertTrue(np.any(after[1] > before[1]))
+
+    def test_boutique_checkpoint_sensitivity(self):
+        from experiments import external_validity as e8
+        rows = e8.evaluate_checkpoint_sensitivity(quick=True)
+        self.assertEqual(len(rows), 48)
+        self.assertEqual({r["valid_draws"] for r in rows}, {200})
+        for prior in ("Pure-EPSS", "VulRG-EL"):
+            for mode, count in (("instance", 35), ("bundle", 49)):
+                protocols = {"nested_7_quad_7": 7, "nested_11_quad_7": 7, "nested_11_quad_11": 11,
+                             "nested_all_quad_all": count, "independent_all_quad_all": count}
+                for endpoint in ("critical_compromise", "business_loss"):
+                    subset = [r for r in rows if (r["prior"], r["mode"], r["endpoint"]) == (prior, mode, endpoint)]
+                    curves = {r["protocol"]: r for r in subset if r["statistic"] == "full_minus_no_dep"}
+                    self.assertEqual({p: r["checkpoints"] for p, r in curves.items()}, protocols)
+                    for key in ("full_res30", "nodep_res30"):
+                        self.assertTrue(np.isfinite(curves["nested_11_quad_11"][key]))
+                    if (prior, mode, endpoint) == ("Pure-EPSS", "instance", "critical_compromise"):
+                        rolling = curves["nested_all_quad_all"]
+                        self.assertEqual(rolling["differing_budgets"], 1)
+                        self.assertEqual(rolling["first_diff_budget"], 20)
+                    oracle, = (r for r in subset if r["statistic"] == "ind_minus_oracle")
+                    self.assertEqual(oracle["protocol"], "independent_all_quad_all")
+                    self.assertEqual(oracle["comparator"], architecture.ORACLE)
+                    self.assertEqual(oracle["mean"], 0.)
+        json.dumps(rows, allow_nan=False)
 
     def test_external_validity_smoke(self):
         from experiments import external_validity as e8
