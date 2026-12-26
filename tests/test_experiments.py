@@ -2,14 +2,16 @@ from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from data.scenarios.synthetic_generator import generate
 from experiments import architecture, faithfulness, noise, replay_attribution, scalability, threat_regime
 from experiments.evaluation import ABLATIONS, aggregate, sensitivity_settings, worker
-from experiments.policies import _ep_ss_topology
+from experiments.policies import POLICIES, _ep_ss_topology, order_for
 from experiments.simulation import Simulator
 from experiments.statistics import (TrialBootstrap, cluster_draws, cluster_mean, curve_record,
                                     paired_difference)
@@ -50,6 +52,22 @@ class ExperimentTests(unittest.TestCase):
                               TrialBootstrap(100, 40, 5))
         np.testing.assert_allclose(result["reduction20"], [.5, .5], atol=1e-12)
         np.testing.assert_allclose(result["aurc"], [.575, .575], atol=1e-12)
+
+    def test_curve_record_numpy_126_fallback(self):
+        # NumPy 2.4+ has removed trapz. Supply the same integration API without
+        # reloading the module used by the rest of the suite.
+        integrate = getattr(np, "trapezoid", None) or np.trapz
+        legacy = Mock(wraps=integrate)
+        with patch.dict(vars(np), trapz=legacy):
+            vars(np).pop("trapezoid", None)
+            fallback = runpy.run_path(str(DATA.parents[1] / "experiments/statistics.py"))["curve_record"]
+            trials = TrialBootstrap(100, 10, 1)
+            samples = [np.full((2, 100), 10 - i) for i in range(7)]
+            result = fallback(samples, trials)
+            self.assertEqual(legacy.call_count, 2)
+        expected = curve_record(samples, trials)
+        for field in ("aurc", "aurc_draws"):
+            np.testing.assert_array_equal(result[field], expected[field])
 
     def test_sensitivity_weights_stay_on_simplex(self):
         settings = list(sensitivity_settings(20))
@@ -248,6 +266,24 @@ class ExperimentTests(unittest.TestCase):
         for asset in ("a0000", "a0001"):
             self.assertAlmostEqual(influence[asset], .2 * model.criticality["a0001"])
 
+    def test_epss_topology_ranks_by_weighted_reach_per_cost(self):
+        self.assertIn("EPSS-Topology", POLICIES)
+        self.assertEqual(architecture.TOPOLOGY, "EPSS-Topology")
+        self.assertIn(architecture.TOPOLOGY, threat_regime.COMPARATORS)
+        scenario = load_scenario(DATA / "es_enterprise.json")
+        model = RiskModel(scenario)
+        influence = _ep_ss_topology(model)
+        for mode in ("instance", "bundle"):
+            actions = actions_for(scenario, mode)
+
+            def score(action):
+                findings = [scenario.vulnerabilities[k] for k in action.instances]
+                return sum((v.epss or 0) * influence[v.asset] for v in findings) / action.cost
+
+            expected = tuple(sorted(actions, key=lambda a: (-score(a), a.id)))
+            self.assertEqual(order_for(model, actions[::-1], architecture.TOPOLOGY), expected)
+            self.assertNotEqual(expected, order_for(model, actions, "EPSS"))
+
     def test_schedules_and_prior_pairing(self):
         result = worker(DATA, "OpenPLC", "s1_openplc.json", None, None, 256, 10, 0, False)
         tables = aggregate([result], 10)
@@ -382,6 +418,38 @@ class ControlledOutageTests(unittest.TestCase):
             for stat in ("mean", "lower_95", "upper_95"):
                 self.assertAlmostEqual(row[stat], -.125)
 
+    def test_depth_contrasts_pair_budgets_and_share_denominators(self):
+        # Common offsets cancel only if both trial and inventory draws are paired.
+        levels = {architecture.NO_DEP: .5, architecture.DIRECT_1HOP: .3,
+                  architecture.HOP2_UNIF: .2, architecture.MULTIHOP_UNIF: .15,
+                  architecture.HOP1_CENT: .2, architecture.FULL: .1}
+        records = []
+        for offset in (0., .1):
+            curves = {}
+            for design in architecture.DEPTH_DESIGNS:
+                for policy, level in levels.items():
+                    values = np.full((7, 2), level + offset)
+                    values[0], values[-1] = 1., 0.
+                    boots = values[:, :, None] + np.linspace(0, .1, 30)
+                    curves[design, policy] = dict(aurc=values[1], aurc_draws=boots[1],
+                                                  normalized=values, normalized_draws=boots)
+            records.append(("Pure-EPSS", curves))
+        rows = architecture.aggregate_depth_and_budget(records, 30)
+        expected = {"h2_minus_h1": -.1, "h3_minus_h2": -.05, "h3_minus_h1": -.15,
+                    "full_minus_direct_1hop": -.2, "full_minus_no_dep": -.4,
+                    "budget_diff_full_minus_1hop": -.2, "budget_diff_h2_minus_1hop": -.1,
+                    "budget_diff_h3_minus_1hop": -.15,
+                    "shapley_depth_share_vs_1hop": .625, "shapley_depth_share_vs_nodep": .3125}
+        self.assertEqual({r["statistic"] for r in rows}, set(expected) | {"aurc"})
+        self.assertEqual(len(rows), 126)
+        for row in rows:
+            if row["statistic"] == "aurc":
+                continue
+            delta = 0. if row.get("budget_fraction") in (0., 1.) else expected[row["statistic"]]
+            for key in ("mean", "lower_95", "upper_95"):
+                self.assertAlmostEqual(row[key], delta)
+            self.assertEqual(row["valid_draws"], 30)
+
     def test_controlled_inventory_and_dependency_fanout(self):
         base = generate(120, 13100)
         providers = tuple(f"a{index:04}.service" for index in (6, 16, 26, 36))
@@ -390,7 +458,8 @@ class ControlledOutageTests(unittest.TestCase):
             reference = generate(120, 13100, architecture="shared_spof", shared_fanout=fanout)
             reference_edges = reference["dependencies"][len(base["dependencies"]):]
             self.assertEqual(generate(120, 13100, shared_fanout=fanout), base)
-            for name in ("shared_spof", "shared_transitive", "shared_redundant", "shared_spof_dos"):
+            for name in ("shared_spof", "shared_transitive", "shared_two_brokers",
+                         "shared_redundant", "shared_spof_dos"):
                 raw = generate(120, 13100, architecture=name, shared_fanout=fanout)
                 scenario_from_dict(raw)
                 if name == "shared_spof_dos":
@@ -409,10 +478,13 @@ class ControlledOutageTests(unittest.TestCase):
                 extra = raw["dependencies"][len(base["dependencies"]):]
                 sources = providers[:1]
                 pods = order
-                if name == "shared_transitive" and fanout:
-                    self.assertEqual(extra[0], dict(dependent=providers[1], prerequisite=providers[0],
-                                                    rules=["ER"], mitigation=.95))
-                    extra, sources, pods = extra[1:], providers[1:2], order[:8] + [2, 3]
+                if name in architecture.DEPTH_DESIGNS and fanout:
+                    count = 1 if name == "shared_transitive" else 2
+                    self.assertEqual(extra[:count], [
+                        dict(dependent=providers[i + 1], prerequisite=providers[i], rules=["ER"], mitigation=.95)
+                        for i in range(count)])
+                    extra, sources = extra[count:], providers[count:count + 1]
+                    pods = order[:8] + list(range(count + 1, 4))
                 if name == "shared_redundant":
                     sources, pods = providers, order[:8]
                 targets = [d["dependent"] for d in extra[::len(sources)]]
@@ -496,6 +568,29 @@ class ControlledOutageTests(unittest.TestCase):
         full_paths = {path for path, _, _ in full.risks[root].downstream}
         self.assertIn(("a0006.service", "a0016.service", "a0043.service"), full_paths)
         self.assertGreater(full.risks[root].indirect, direct.risks[root].indirect)
+
+    def test_broker_depth_reaches_consumers_only_at_three_hops(self):
+        for size in (10, 20, 26):
+            self.assertEqual(generate(size, 3, architecture="shared_two_brokers"), generate(size, 3))
+        scenario = scenario_from_dict(generate(120, 13100, architecture="shared_two_brokers"))
+        root = "a0006.service:SYN-provider-DoS-A"
+        chain = ("a0006.service", "a0016.service", "a0026.service")
+        consumers = {f"a{10 * p + i:04}.service" for p in range(4, 12) for i in (3, 4, 7)}
+        previous, indirect = set(), 0.
+        for h, policy in enumerate((architecture.DIRECT_1HOP, architecture.HOP2_UNIF,
+                                    architecture.MULTIHOP_UNIF), 1):
+            model = RiskModel(scenario, architecture.DEPTH_SETTINGS[policy])
+            risk = model.risks[root]
+            paths = {path for path, _, _ in risk.downstream}
+            self.assertTrue(previous < paths)
+            self.assertGreater(risk.indirect, indirect)
+            self.assertEqual(max(map(len, paths)), h + 1)
+            self.assertEqual({p[-1] for p in paths} & consumers, consumers if h == 3 else set())
+            if h < 3:
+                self.assertIn(chain[:h + 1], paths)
+            else:
+                self.assertTrue(all(chain + (target,) in paths for target in consumers))
+            previous, indirect = paths, risk.indirect
 
     def test_redundancy_requires_all_providers_and_live_edges(self):
         raw = generate(50, 7, architecture="shared_redundant", shared_fanout=1)

@@ -99,28 +99,33 @@ def benchmark(directory, workers, quick):
     jobs.extend(("Enterprise-120", None, None, seed, index < 5) for index, seed in enumerate(seeds))
     arch_jobs = [(seed, mode, prior, trials, draws) for seed in seeds
                  for mode in ("instance", "bundle") for prior in ("Pure-EPSS", "VulRG-EL")]
+    depth_jobs = [(seed, prior, trials, draws) for seed in seeds for prior in ("Pure-EPSS", "VulRG-EL")]
     outputs = {}
     if workers == 1:
         for index, (name, file, variant, seed, sens) in enumerate(jobs):
             outputs[index] = _case(name, file, variant, seed, trials, draws, perturbations, sens)
             print(f"E1–E3 {name} {seed or ''} ({index + 1}/{len(jobs)})", flush=True)
         arch_records = [architecture.evaluate(*job) for job in arch_jobs]
+        depth_records = [architecture.evaluate_depth_and_budget(*job) for job in depth_jobs]
     else:
         with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
             futures = {pool.submit(_case, name, file, variant, seed, trials, draws,
                                    perturbations, sens): index
                        for index, (name, file, variant, seed, sens) in enumerate(jobs)}
             arch_futures = [pool.submit(architecture.evaluate, *job) for job in arch_jobs]
+            depth_futures = [pool.submit(architecture.evaluate_depth_and_budget, *job) for job in depth_jobs]
             for future in as_completed(futures):
                 index = futures[future]
                 row = future.result()
                 outputs[index] = row
                 print(f"E1–E3 {row['name']} {row['seed'] or ''} ({len(outputs)}/{len(jobs)})", flush=True)
             arch_records = [future.result() for future in arch_futures]
+            depth_records = [future.result() for future in depth_futures]
     print(f"E7 architectures and fan-out ({len(seeds)} seeds)", flush=True)
     records = [outputs[index] for index in range(len(jobs))]
     summary = aggregate(records, draws)
     summary.update(architecture.aggregate(arch_records, draws))
+    summary["e7_depth_budget"] = architecture.aggregate_depth_and_budget(depth_records, draws)
     summary["e1_threat_regime"] = [
         row for scenario in ("ES", "Enterprise-120")
         for row in threat_regime.aggregate([r["threat"] for r in records if r["name"] == scenario], draws)]

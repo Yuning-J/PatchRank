@@ -8,7 +8,7 @@ from vulrg.optimizer import actions_for
 
 PROBABILITIES = (0., .25, .5, .75)
 MIXES = (0., .25, .5, .75, 1.)
-COMPARATORS = ("EPSS", "Two-tier (KEV-first)", "EPSS-ILLATION")
+COMPARATORS = ("EPSS", "Two-tier (KEV-first)", "EPSS-Topology")
 SEQUENTIAL = ("VulRG-Seq", "VulRG-Seq (EPSS)")
 
 

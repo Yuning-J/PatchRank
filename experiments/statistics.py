@@ -1,6 +1,8 @@
 """Shared paired bootstrap schedules for Monte Carlo and scenario seed variation."""
 import numpy as np
 
+_trapezoid = getattr(np, "trapezoid", None) or getattr(np, "trapz")
+
 FRACTIONS = np.array([0., .1, .2, .4, .6, .8, 1.])
 BOOTSTRAP_SEED = 20261223
 METRICS = ("critical_compromise", "business_loss")
@@ -39,8 +41,8 @@ def curve_record(trials_by_budget, trial_bootstrap):
     normalized = ratio(points, points[0])
     normalized_draws = ratio(draws, draws[0])
     return dict(raw=points, raw_draws=draws, normalized=normalized, normalized_draws=normalized_draws,
-                aurc=np.trapezoid(normalized, FRACTIONS, axis=0),
-                aurc_draws=np.trapezoid(normalized_draws, FRACTIONS, axis=0),
+                aurc=_trapezoid(normalized, FRACTIONS, axis=0),
+                aurc_draws=_trapezoid(normalized_draws, FRACTIONS, axis=0),
                 reduction20=1 - normalized[2], reduction20_draws=1 - normalized_draws[2])
 
 

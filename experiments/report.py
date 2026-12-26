@@ -32,6 +32,41 @@ def _architecture_rows(rows, scale=1):
                f"| {pair['business_loss']} |")
 
 
+def _depth_report(rows):
+    yield from ["", "### Broker depth and patch budgets", "",
+                "Both designs use instance patches and the same 24 consumers. From the core service, the consumers "
+                "are two hops away with one broker and three hops away with two brokers. "
+                "H1, H2 and H3 use uniform centrality. Full uses graph centrality at depth three. "
+                "All intervals pair trials and resample inventories.", "",
+                "| Mode | Prior | Architecture | Policy | Compromise AURC [95% CI] | Loss AURC [95% CI] |",
+                "|---|---|---|---|---:|---:|"]
+    yield from _architecture_rows(r for r in rows if r["statistic"] == "aurc")
+    yield from ["", "| Mode | Prior | Architecture | Policy minus comparator | Compromise (pp) [95% CI] | Loss (pp) [95% CI] |",
+                "|---|---|---|---|---:|---:|"]
+    yield from _architecture_rows((r for r in rows if "_minus_" in r["statistic"]
+                                   and "budget_fraction" not in r), 100)
+    yield from ["", "The Shapley depth contribution averages the H3 minus H1 loss difference under "
+                "uniform and graph centrality. Each share divides that contribution by Full minus "
+                "the indicated reference on the same resample.", "",
+                "| Prior | Architecture | Reference | Depth share of loss change (%) [95% CI] |",
+                "|---|---|---|---:|"]
+    for r in rows:
+        if r["statistic"].startswith("shapley_depth_share"):
+            yield f"| {r['prior']} | {r['architecture']} | {r['comparator']} | {_interval(r, 100)} |"
+    yield from ["", "At each budget, negative differences indicate lower normalized residual risk "
+                "than Direct-Consumer (1-Hop).", "",
+                "| Prior | Architecture | Policy | Budget | Compromise (pp) [95% CI] | Loss (pp) [95% CI] |",
+                "|---|---|---|---:|---:|---:|"]
+    slices = {}
+    for r in rows:
+        if "budget_fraction" in r:
+            key = r["prior"], r["architecture"], r["policy"], r["budget_fraction"]
+            slices.setdefault(key, {})[r["endpoint"]] = _interval(r, 100)
+    for (prior, design, policy, budget), pair in slices.items():
+        yield (f"| {prior} | {design} | {policy} | {budget:.0%} | {pair['critical_compromise']} "
+               f"| {pair['business_loss']} |")
+
+
 def write_report(root):
     run = _read(root, "manifest")
     walkthrough = _read(root, "walkthrough")
@@ -179,7 +214,7 @@ def write_report(root):
         t_idx = {(r["scenario"], r["pi"], r["policy"], r["network_mix"], r["endpoint"]): r for r in e1_threat}
         for scen in ("ES", "Enterprise-120"):
             for pi in (0.0, 0.75):
-                for pol, mix in (("EPSS", None), ("EPSS-ILLATION", None),
+                for pol, mix in (("EPSS", None), ("EPSS-Topology", None),
                                  ("VulRG-Seq (EPSS)", 0.25), ("VulRG-Seq (EPSS)", 0.75), ("VulRG-Seq (EPSS)", 1.0),
                                  ("VulRG-Seq", 0.75), ("VulRG-Seq", 1.0)):
                     if (scen, pi, pol, mix, "critical_compromise") in t_idx:
@@ -389,4 +424,7 @@ def write_report(root):
             if row["statistic"] == "full_minus_no_dep":
                 lines.append(f"| {row['mode']} | {row['prior']} | {row['shared_fanout']} "
                              f"| {row['endpoint']} | {_interval(row)} |")
+    depth = _read_optional(root, "e7_depth_budget")
+    if depth:
+        lines.extend(_depth_report(depth))
     (root / "SUMMARY_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

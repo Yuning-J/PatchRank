@@ -7,7 +7,8 @@ import random
 STAMP = "2024-08-08"
 
 
-ARCHITECTURES = ("isolated", "shared_spof", "shared_transitive", "shared_redundant", "shared_spof_dos")
+ARCHITECTURES = ("isolated", "shared_spof", "shared_transitive", "shared_redundant", "shared_spof_dos",
+                 "shared_two_brokers")
 
 
 def _annotate(signal, dos=False):
@@ -166,17 +167,17 @@ def generate(size, seed, kind="enterprise", dense_mesh=False, architecture="isol
     # choices independent of the inventory and communication RNG.
     if architecture != "isolated" and shared_fanout:
         redundant = architecture == "shared_redundant"
-        transitive = architecture == "shared_transitive"
+        brokers = {"shared_transitive": 1, "shared_two_brokers": 2}.get(architecture, 0)
         num_pods = (size + width - 1) // width
         pool = [f"a{p * width + 6:04}.service" for p in range(4) if p * width + 6 < size]
-        if transitive and len(pool) < 2:
+        if len(pool) < brokers + 1:
             return raw
-        reserved = 4 if redundant else 2 if transitive else 1
+        reserved = 4 if redundant else brokers + 1
         # Match consumers first. Only larger fan-outs use spare provider pods.
         consumer_order = list(range(4, num_pods)) + list(range(reserved, min(4, num_pods)))
         sources = pool if redundant else [pool[reserved - 1]]
-        if transitive:
-            raw["dependencies"].append(dict(dependent=pool[1], prerequisite=pool[0],
+        for i in range(1, brokers + 1):
+            raw["dependencies"].append(dict(dependent=pool[i], prerequisite=pool[i - 1],
                                             rules=["ER"], mitigation=.95))
         dep_rng = random.Random(seed + 900_007)
         for pod in consumer_order[:shared_fanout]:

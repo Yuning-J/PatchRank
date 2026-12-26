@@ -11,7 +11,7 @@ from vulrg.scenario import EXT
 SEQ_PRIORS = {"VulRG-Seq": "VulRG-EL", "VulRG-Seq (EPSS)": "Pure-EPSS",
               "VulRG-Seq (Two-tier)": "Two-tier"}
 POLICIES = ("CVSS-Base", "EPSS", "Two-tier (KEV-first)", "CVSS-Env", "DepGraph-Only",
-            "AttackGraph-Only", "EPSS-ILLATION", "VulRG-Static", *SEQ_PRIORS)
+            "AttackGraph-Only", "EPSS-Topology", "VulRG-Static", *SEQ_PRIORS)
 
 
 def _environmental(vuln, biz_level):
@@ -26,7 +26,7 @@ def _environmental(vuln, biz_level):
 
 
 def _ep_ss_topology(model):
-    """EPSS-weighted reachability proxy for the legacy ILLATION adaptation."""
+    """Deterministic EPSS-weighted shortest-path reachability baseline motivated by ILLATION."""
     graph = model.network_graph.copy()
     forwarding = getattr(model.config, "respect_forwarding", True)
     for (u, v), edge in model.links.items():
@@ -74,7 +74,7 @@ def order_for(model, actions, policy):
             node = {key: likelihood(v, "Two-tier") for key, v in vulns.items()}
         elif policy == "CVSS-Env":
             node = {key: _environmental(v, model.scenario.assets[v.asset].biz_level) for key, v in vulns.items()}
-        elif policy == "EPSS-ILLATION":
+        elif policy == "EPSS-Topology":
             influence = _ep_ss_topology(model)
             node = {key: (v.epss or 0) * influence[v.asset] for key, v in vulns.items()}
         elif policy == "Prior-Only":

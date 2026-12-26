@@ -100,10 +100,11 @@ class CurveStyle(NamedTuple):
     is_emphasized: bool
 
 
+TOPOLOGY = "EPSS-Topology"
 POLICY_STYLES = {
     "CVSS-Base": CurveStyle(SLATE, DOTTED, None, None, False),
     "EPSS": CurveStyle(AMBER, DASHED, None, None, False),
-    "EPSS-ILLATION": CurveStyle(PURPLE, DASH_DOT, None, None, False),
+    TOPOLOGY: CurveStyle(PURPLE, DASH_DOT, None, None, False),
     "VulRG-Static": CurveStyle(SKY, LONG_DASH, None, None, False),
     "VulRG-Seq (EPSS)": CurveStyle(TEAL, "-", "s", "white", True),
     "VulRG-Seq": CurveStyle(BLUE, "-", "o", BLUE, True),
@@ -848,7 +849,7 @@ def _draw_threat_regime(ax, regime_rows):
     graph_series = (("VulRG-Seq (EPSS)", 0.25, TEAL, "o", "-", r"$\lambda = 0.25$"),
                     ("VulRG-Seq (EPSS)", 0.5, BLUE, "s", "-", r"$\lambda = 0.50$"),
                     ("VulRG-Seq (EPSS)", 1.0, VERMILION, "^", DASHED, r"Attack-only ($\lambda = 1$)"))
-    baseline_series = (("EPSS-ILLATION", None, PURPLE, "D", DASH_DOT, "EPSS-ILLATION"),
+    baseline_series = ((TOPOLOGY, None, PURPLE, "D", DASH_DOT, TOPOLOGY),
                        ("EPSS", None, SLATE, "v", DOTTED, "EPSS (prior only)"))
     legend_groups = (("VulRG-Seq (EPSS)", graph_series, 1.03), ("Baselines", baseline_series, .47))
     for group_title, series_group, legend_top in legend_groups:

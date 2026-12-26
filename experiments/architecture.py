@@ -1,10 +1,13 @@
 """E7. Matched planners on segmented networks with varying service dependencies."""
 from dataclasses import replace
 
+import numpy as np
+
 from data.scenarios.synthetic_generator import generate
 from experiments.evaluation import (_curve, _portfolios, _scalar_rows, budgets_for, matched_model)
 from experiments.simulation import Simulator
-from experiments.statistics import BOOTSTRAP_SEED, TrialBootstrap, paired_difference
+from experiments.statistics import (BOOTSTRAP_SEED, FRACTIONS, METRICS, TrialBootstrap,
+                                    cluster_draws, cluster_mean, interval, paired_difference)
 from vulrg import Config, actions_for, exact_oracle_portfolios
 from vulrg.scenario import scenario_from_dict
 
@@ -12,13 +15,14 @@ FANOUTS = (0, 1, 2, 4, 8, 11)
 FULL = "Full-VulRG"
 NO_DEP = "Network+BizCrit (No-DepGraph)"
 ATTACK = "Attack-Only (lambda=1, No-DepGraph)"
-ILLATION = "EPSS-ILLATION"
+TOPOLOGY = "EPSS-Topology"
 CALIBRATED = "Full-VulRG (r_D=0.25)"
 DIRECT_1HOP = "Direct-Consumer (1-Hop)"
 HOP1_CENT = "One-Hop+DepCentrality"
+HOP2_UNIF = "Two-Hop (Uniform-Cent)"
 MULTIHOP_UNIF = "Multi-Hop (Uniform-Cent)"
 ORACLE = "Oracle-Index"
-SWEEP = (FULL, DIRECT_1HOP, NO_DEP, ATTACK, ILLATION)
+SWEEP = (FULL, DIRECT_1HOP, NO_DEP, ATTACK, TOPOLOGY)
 CONTRASTS = {
     (FULL, NO_DEP): "full_minus_no_dep",
     (FULL, DIRECT_1HOP): "full_minus_direct_1hop",
@@ -41,8 +45,29 @@ SETTINGS = {
     MULTIHOP_UNIF: Config(max_cascade_hops=3, uniform_centrality=True),
     FULL: Config(),
     ORACLE: Config(),
-    ILLATION: Config(prior="Pure-EPSS"),
+    TOPOLOGY: Config(prior="Pure-EPSS"),
     CALIBRATED: Config(redundancy_factor=.25),
+}
+
+DEPTH_DESIGNS = ("shared_transitive", "shared_two_brokers")
+DEPTH_SETTINGS = {
+    DIRECT_1HOP: SETTINGS[DIRECT_1HOP],
+    HOP2_UNIF: Config(max_cascade_hops=2, uniform_centrality=True),
+    MULTIHOP_UNIF: SETTINGS[MULTIHOP_UNIF],
+    FULL: SETTINGS[FULL],
+    NO_DEP: BASE,
+}
+DEPTH_PAIRS = {
+    (HOP2_UNIF, DIRECT_1HOP): "h2_minus_h1",
+    (MULTIHOP_UNIF, HOP2_UNIF): "h3_minus_h2",
+    (MULTIHOP_UNIF, DIRECT_1HOP): "h3_minus_h1",
+    (FULL, DIRECT_1HOP): "full_minus_direct_1hop",
+    (FULL, NO_DEP): "full_minus_no_dep",
+}
+BUDGET_PAIRS = {
+    HOP2_UNIF: "budget_diff_h2_minus_1hop",
+    MULTIHOP_UNIF: "budget_diff_h3_minus_1hop",
+    FULL: "budget_diff_full_minus_1hop",
 }
 
 
@@ -67,27 +92,59 @@ def _validate_inventory(base, scenario, architecture, fanout):
         raise ValueError(f"Inventory or links changed for {architecture}, fan-out {fanout}")
 
 
+def _matched_scenario(base, seed, architecture, fanout):
+    if not fanout:
+        return base
+    scenario = scenario_from_dict(generate(120, seed, architecture=architecture, shared_fanout=fanout))
+    _validate_inventory(base, scenario, architecture, fanout)
+    # Keep the same intra-pod draws before sampling any added dependencies.
+    common = set(base.dependencies)
+    added = tuple(dep for dep in scenario.dependencies if dep not in common)
+    return replace(scenario, dependencies=base.dependencies + added)
+
+
+def evaluate_depth_and_budget(seed, prior, trials, draws):
+    """Pair instance schedules across depths on the same inventory and trial draws."""
+    trial_seed = 50231 + seed
+    bootstrap = TrialBootstrap(trials, draws, BOOTSTRAP_SEED + trial_seed)
+    base = scenario_from_dict(generate(120, seed))
+    actions = actions_for(base, "instance")
+    budgets = budgets_for(actions)
+    curves = {}
+    no_dep_plan = None
+    for design in DEPTH_DESIGNS:
+        scenario = _matched_scenario(base, seed, design, 8)
+        simulator = Simulator(scenario, trial_seed, trials)
+        settings = DEPTH_SETTINGS
+        if design == "shared_transitive":
+            # The second decomposition order needs graph centrality at one hop.
+            settings = settings | {HOP1_CENT: SETTINGS[HOP1_CENT]}
+        for policy, setting in settings.items():
+            if policy == NO_DEP and no_dep_plan is not None:
+                plan = no_dep_plan
+            else:
+                model = matched_model(scenario, prior, setting)
+                plan = _portfolios("VulRG-Seq", model, actions, budgets)
+                if policy == NO_DEP:
+                    no_dep_plan = plan
+            curve = _curve(simulator, plan, bootstrap)
+            curves[design, policy] = {key: curve[key] for key in
+                                      ("aurc", "aurc_draws", "normalized", "normalized_draws")}
+    return prior, curves
+
+
 def evaluate(seed, mode, prior, trials, draws):
     """Reuse dependency-independent schedules, with common trials across architectures."""
     trial_seed = 50231 + seed
     bootstrap = TrialBootstrap(trials, draws, BOOTSTRAP_SEED + trial_seed)
     plans, curves = {}, {}
     base = scenario_from_dict(generate(120, seed))
-    common = set(base.dependencies)
     cases = [("isolated", 0), ("shared_transitive", 8), ("shared_redundant", 8),
              ("shared_spof_dos", 8)]
     cases.extend(("shared_spof", f) for f in FANOUTS if f)
     for architecture, fanout in cases:
         dos_only = architecture == "shared_spof_dos"
-        scenario = base
-        if fanout:
-            scenario = scenario_from_dict(generate(120, seed, architecture=architecture,
-                                                   shared_fanout=fanout))
-            _validate_inventory(base, scenario, architecture, fanout)
-            # Draw the unchanged edges first. Appended dependencies must not
-            # shift random trials for the original intra-pod service edges.
-            scenario = replace(scenario, dependencies=base.dependencies + tuple(
-                dep for dep in scenario.dependencies if dep not in common))
+        scenario = _matched_scenario(base, seed, architecture, fanout)
         actions = actions_for(scenario, mode)
         budgets = budgets_for(actions)
         simulator = Simulator(scenario, trial_seed, trials)
@@ -101,7 +158,7 @@ def evaluate(seed, mode, prior, trials, draws):
             if independent and not dos_only and policy in plans:
                 portfolios = plans[policy]
             else:
-                model_prior = "Pure-EPSS" if policy == ILLATION else prior
+                model_prior = "Pure-EPSS" if policy == TOPOLOGY else prior
                 key = (model_prior, setting)
                 if key not in models:
                     models[key] = matched_model(scenario, model_prior, setting)
@@ -110,7 +167,7 @@ def evaluate(seed, mode, prior, trials, draws):
                     by_budget = exact_oracle_portfolios(fitted, actions, budgets)
                     portfolios = [by_budget[b] for b in budgets]
                 else:
-                    planner = ILLATION if policy == ILLATION else "VulRG-Seq"
+                    planner = TOPOLOGY if policy == TOPOLOGY else "VulRG-Seq"
                     portfolios = _portfolios(planner, fitted, actions, budgets)
                 if independent and not dos_only:
                     plans[policy] = portfolios
@@ -149,3 +206,57 @@ def aggregate(records, draws):
                 if in_sweep and comparator == NO_DEP:
                     sweep.extend(row | {"architecture": "shared_spof"} for row in differences)
     return {"e7_architecture": architectures, "e7_fanout": sweep, "e7_contrasts": contrasts}
+
+
+def _depth_shares(means, info):
+    """Compute the loss share on each paired cluster draw, before taking quantiles."""
+    loss = METRICS.index("business_loss")
+    # The point estimate precedes the aligned trial and seed bootstrap draws.
+    values = {policy: np.r_[point[loss], boot[loss]] for policy, (point, boot) in means.items()}
+    depth = ((values[MULTIHOP_UNIF] - values[DIRECT_1HOP]) + (values[FULL] - values[HOP1_CENT])) / 2
+    for comparator, label in ((DIRECT_1HOP, "1hop"), (NO_DEP, "nodep")):
+        total = values[FULL] - values[comparator]
+        share = np.divide(depth, total, out=np.full_like(depth, np.nan), where=total != 0)
+        yield dict(**info, policy=FULL, comparator=comparator, endpoint="business_loss",
+                   statistic="shapley_depth_share_vs_" + label, **interval(share[0], share[1:]))
+
+
+def aggregate_depth_and_budget(records, draws):
+    """Use the same trial and seed resamples for all policies, contrasts and budgets."""
+    groups = {}
+    for prior, curves in records:
+        groups.setdefault(prior, []).append(curves)
+    rows = []
+    for prior, systems in groups.items():
+        clusters = cluster_draws(draws, len(systems))
+        for design in DEPTH_DESIGNS:
+            info = dict(mode="instance", prior=prior, architecture=design, shared_fanout=8,
+                        systems=len(systems))
+            means = {}
+            for policy in DEPTH_SETTINGS:
+                data = [s[design, policy] for s in systems]
+                point, boot = cluster_mean(data, "aurc", draws, clusters)
+                means[policy] = point, boot
+                for i, endpoint in enumerate(METRICS):
+                    rows.append(dict(**info, policy=policy, statistic="aurc", endpoint=endpoint,
+                                     **interval(point[i], boot[i])))
+            for (left, right), statistic in DEPTH_PAIRS.items():
+                data = [paired_difference(s[design, left], s[design, right], "aurc") for s in systems]
+                point, boot = cluster_mean(data, "aurc", draws, clusters)
+                for i, endpoint in enumerate(METRICS):
+                    rows.append(dict(**info, policy=left, comparator=right, statistic=statistic,
+                                     endpoint=endpoint, **interval(point[i], boot[i])))
+            for left, statistic in BUDGET_PAIRS.items():
+                data = [paired_difference(s[design, left], s[design, DIRECT_1HOP], "normalized")
+                        for s in systems]
+                point, boot = cluster_mean(data, "normalized", draws, clusters)
+                for bi, fraction in enumerate(FRACTIONS):
+                    for i, endpoint in enumerate(METRICS):
+                        rows.append(dict(**info, policy=left, comparator=DIRECT_1HOP, statistic=statistic,
+                                         endpoint=endpoint, budget_fraction=float(fraction),
+                                         **interval(point[bi, i], boot[bi, i])))
+            if design == "shared_transitive":
+                central = [s[design, HOP1_CENT] for s in systems]
+                means[HOP1_CENT] = cluster_mean(central, "aurc", draws, clusters)
+                rows.extend(_depth_shares(means, info))
+    return rows
