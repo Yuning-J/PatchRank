@@ -610,3 +610,40 @@ class ControlledOutageTests(unittest.TestCase):
         for patch in keys:
             np.testing.assert_array_equal(sim.outcome((patch,))[1], 6)
         np.testing.assert_array_equal(sim.outcome(keys), 0)
+
+
+class ExternalValidityTests(unittest.TestCase):
+    def test_frozen_simulator_stream(self):
+        scenario = scenario_from_dict(generate(120, 13100, architecture="shared_redundant"))
+        sim = Simulator(scenario, 50231, 512)
+        arrays = (sim.vuln_draws, sim.disrupts, *sim.access, sim.background, sim.cascade,
+                  sim.outcome(frozenset()))
+        digest = hashlib.sha256(b"".join(a.tobytes() for a in arrays)).hexdigest()
+        self.assertEqual(digest, "ba3ea9dec69fcd9d53ce73e4cec8fff42df188b1a9abf8e2ce1117c067426a6f")
+        for mode, decay in (("linear_epss", .92), ("kev_heavy", .80)):
+            alt = Simulator(scenario, 50231, 512, susceptibility_mode=mode, hop_decay=decay)
+            self.assertFalse(np.array_equal(sim.vuln_draws, alt.vuln_draws))
+            self.assertFalse(np.array_equal(sim.access[1], alt.access[1]))
+            np.testing.assert_array_equal(sim.cascade, alt.cascade)
+        alt = Simulator(scenario, 50231, 512, failover_failure_prob=.15, common_cause_prob=.10)
+        self.assertEqual(sim.rng.bit_generator.state, alt.rng.bit_generator.state)
+        before, after = sim.outcome(frozenset()), alt.outcome(frozenset())
+        np.testing.assert_array_equal(before[0], after[0])
+        self.assertTrue(np.all(after[1] >= before[1]))
+        self.assertTrue(np.any(after[1] > before[1]))
+
+    def test_external_validity_smoke(self):
+        from experiments import external_validity as e8
+        rows = e8.evaluate(quick=True)
+        self.assertEqual({r["experiment"] for r in rows},
+                         {"cloud_boutique", "outcome_misspecification", "correlated_provider_omission"})
+        self.assertEqual({r["regime"] for r in rows if "regime" in r}, set(e8.REGIMES))
+        self.assertEqual({r["removed_arcs"] for r in rows if r["experiment"] == "correlated_provider_omission"},
+                         {1, 24})
+        self.assertTrue(all(r["systems"] == 2 for r in rows if "architecture" in r))
+        self.assertTrue(all(r["valid_draws"] == 200 for r in rows if "architecture" in r))
+        cloud = [r for r in rows if r["experiment"] == "cloud_boutique"]
+        self.assertEqual(len(cloud), 100)
+        self.assertTrue(all(r["max_downstream_hops"] == 3 for r in cloud))
+        self.assertTrue(all("res40" in r for r in cloud if r["statistic"] == "aurc"))
+        json.dumps(rows, allow_nan=False)

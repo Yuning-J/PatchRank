@@ -1,0 +1,399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PatchRank dated scenario",
+  "type": "object",
+  "required": [
+    "id",
+    "snapshot_date",
+    "provenance",
+    "hosts",
+    "assets",
+    "components",
+    "vulnerabilities",
+    "dependencies",
+    "network",
+    "external_entries"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "snapshot_date": {
+      "$ref": "#/$defs/date"
+    },
+    "provenance": {
+      "$ref": "#/$defs/identifier"
+    },
+    "hosts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identifier"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset"
+      },
+      "minItems": 1
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component"
+      },
+      "minItems": 1
+    },
+    "vulnerabilities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/vulnerability"
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dependency"
+      }
+    },
+    "network": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    },
+    "external_entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identifier"
+      },
+      "uniqueItems": true
+    },
+    "variants": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/variant"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "host",
+        "biz_level",
+        "zone"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "host": {
+          "$ref": "#/$defs/identifier"
+        },
+        "biz_level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "zone": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "required": [
+        "id",
+        "asset",
+        "product",
+        "version",
+        "cost",
+        "downtime_hours"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "asset": {
+          "$ref": "#/$defs/identifier"
+        },
+        "product": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "$ref": "#/$defs/identifier"
+        },
+        "cost": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "downtime_hours": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "vulnerability": {
+      "type": "object",
+      "required": [
+        "id",
+        "asset",
+        "component",
+        "cve",
+        "av",
+        "cvss",
+        "exploitability",
+        "impact",
+        "epss",
+        "exploit_exists",
+        "active_exploitation",
+        "kev",
+        "scope_changed",
+        "propagating_malware",
+        "signal_date",
+        "provenance"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "asset": {
+          "$ref": "#/$defs/identifier"
+        },
+        "component": {
+          "$ref": "#/$defs/identifier"
+        },
+        "cve": {
+          "$ref": "#/$defs/identifier"
+        },
+        "av": {
+          "enum": [
+            "N",
+            "A",
+            "L",
+            "P"
+          ]
+        },
+        "cvss": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "exploitability": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 3.9
+        },
+        "impact": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6.1
+        },
+        "epss": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "exploit_exists": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "active_exploitation": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "kev": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "scope_changed": {
+          "type": "boolean"
+        },
+        "propagating_malware": {
+          "type": "boolean"
+        },
+        "signal_date": {
+          "$ref": "#/$defs/date"
+        },
+        "provenance": {
+          "$ref": "#/$defs/identifier"
+        },
+        "cvss_vector": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "cvss_vector_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reported_products": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "foothold": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "dependency": {
+      "type": "object",
+      "required": [
+        "dependent",
+        "prerequisite",
+        "rules",
+        "mitigation"
+      ],
+      "properties": {
+        "dependent": {
+          "$ref": "#/$defs/identifier"
+        },
+        "prerequisite": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ER",
+              "NR",
+              "IR",
+              "DR",
+              "SR",
+              "SCR"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "mitigation": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "redundancy_group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "source",
+        "target",
+        "access",
+        "mitigation",
+        "baseline"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/identifier"
+        },
+        "target": {
+          "$ref": "#/$defs/identifier"
+        },
+        "access": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mitigation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "baseline": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.15
+        },
+        "forwarding": {
+          "type": "boolean"
+        },
+        "exposed_components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "variant": {
+      "type": "object",
+      "required": [
+        "remove_links"
+      ],
+      "properties": {
+        "remove_links": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/identifier"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

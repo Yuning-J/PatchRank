@@ -3,3 +3,4 @@ scipy>=1.11
 networkx>=3.2
 matplotlib>=3.8
 cvss>=3.0
+jsonschema>=4.18

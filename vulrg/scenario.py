@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
+from importlib import resources
 import json
 import math
 from pathlib import Path
@@ -239,6 +240,8 @@ NAMED_SCENARIOS = {
     "NP-1b": ("s2_network_np.json", "NP-1b"),
     "NP-2": ("s2_network_np.json", "NP-2"),
     "SCADA": ("s3_ics_scada.json", None),
+    "Boutique": ("s4_cloud_boutique.json", None),
+    "s4_cloud_boutique.json": ("s4_cloud_boutique.json", None),
     "es_enterprise.json": ("es_enterprise.json", None),
     "s1_openplc.json": ("s1_openplc.json", None),
     "s2_network_np.json": ("s2_network_np.json", None),
@@ -252,11 +255,18 @@ def load_scenario(path: str | Path, variant=None):
         return scenario_from_dict(json.load(stream), variant)
 
 
-def load_named_scenario(name: str, repo_root: str | Path = REPO_ROOT):
+def load_named_scenario(name: str, repo_root: str | Path | None = None):
     """Load a scenario by benchmark label, fixture filename, or explicit JSON path."""
     if name in NAMED_SCENARIOS:
         fixture, variant = NAMED_SCENARIOS[name]
-        return load_scenario(Path(repo_root) / "data/scenarios" / fixture, variant)
+        if repo_root is not None:
+            return load_scenario(Path(repo_root) / "data/scenarios" / fixture, variant)
+        path = REPO_ROOT / "data/scenarios" / fixture
+        if path.is_file():
+            return load_scenario(path, variant)
+        resource = resources.files("vulrg._scenarios").joinpath(fixture)
+        with resource.open(encoding="utf-8") as stream:
+            return scenario_from_dict(json.load(stream), variant)
     candidate = Path(name)
     if candidate.is_file():
         return load_scenario(candidate)

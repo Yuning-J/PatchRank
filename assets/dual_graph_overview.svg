@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 300" width="920" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">PatchRank from snapshot to portfolio</title>
+  <desc id="desc">Service-aware communication and failure propagation feed an exact three-channel reduction card. Route certificates accelerate planning under a cost cap.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #142e43 }
+      .step { font-size: 11px; font-weight: 700; letter-spacing: 1.6px; fill: #006495 }
+      .heading { font-size: 18px; font-weight: 700 }
+      .body { font-size: 13px; font-weight: 500 }
+      .small { font-size: 12px; fill: #41596b }
+      .tag { font-size: 11px; font-weight: 700; text-anchor: middle }
+      .sub { font-size: 10px; baseline-shift: sub }
+      .edge { fill: none; stroke-width: 2; marker-end: url(#tip) }
+    </style>
+    <marker id="tip" markerWidth="5" markerHeight="6" refX="4" refY="3" orient="auto">
+      <path d="M0 0 5 3 0 6Z" fill="#395668"/>
+    </marker>
+  </defs>
+  <rect width="920" height="300" rx="18" fill="#f1f6f9"/>
+  <g fill="white" stroke="#ccdae3">
+    <rect x="13" y="13" width="285" height="274" rx="13"/>
+    <rect x="317" y="13" width="286" height="274" rx="13"/>
+    <rect x="622" y="13" width="285" height="274" rx="13"/>
+  </g>
+  <path d="M302 143l9 7-9 7m305-14 9 7-9 7" fill="none" stroke="#0072b2" stroke-width="3" stroke-linecap="round"/>
+  <g transform="translate(31 40)">
+    <text class="step">01  /  DATED INVENTORY</text>
+    <text class="heading" y="26">Dual-graph snapshot</text>
+    <text class="body" y="57">G<tspan class="sub">N</tspan>   Communication</text>
+    <g transform="translate(0 69)">
+      <path class="edge" d="M52 13H91M154 13H193" stroke="#0072b2"/>
+      <g fill="#e1f2fa" stroke="#0072b2">
+        <rect width="52" height="26" rx="6"/><rect x="94" width="60" height="26" rx="6"/><rect x="196" width="52" height="26" rx="6"/>
+      </g>
+      <g class="tag"><text x="26" y="17">EXT</text><text x="124" y="17">Relay</text><text x="222" y="17">API</text></g>
+    </g>
+    <text y="114" class="small">Forwarding and exposed services</text>
+    <path stroke="#dae5ec" d="M0 129H248"/>
+    <text y="151" class="body">G<tspan class="sub">FD</tspan> / G<tspan class="sub">prop</tspan>   Failure propagation</text>
+    <g transform="translate(0 163)">
+      <path class="edge" d="M52 13H91M154 13H193" stroke="#009e73"/>
+      <g fill="#def5ec" stroke="#009e73">
+        <rect width="52" height="26" rx="6"/><rect x="94" width="60" height="26" rx="6"/><rect x="196" width="52" height="26" rx="6"/>
+      </g>
+      <g class="tag"><text x="26" y="17">DB</text><text x="124" y="17">API</text><text x="222" y="17">Shop</text></g>
+    </g>
+    <text y="210" class="small">Bounded cascades across hosts</text>
+  </g>
+  <g transform="translate(335 40)">
+    <text class="step">02  /  ONE PATCH</text>
+    <text class="heading" y="26">Exact counterfactual</text>
+    <rect y="44" width="250" height="47" rx="7" fill="#f1f6f9"/>
+    <text x="125" y="73" text-anchor="middle" font-size="17" font-weight="600">ΔR = ΔR<tspan class="sub">dir</tspan> + ΔR<tspan class="sub">ind</tspan> + ΔR<tspan class="sub">net</tspan></text>
+    <path d="M0 111H66" stroke="#e69f00" stroke-width="9"/>
+    <path d="M69 111H147" stroke="#009e73" stroke-width="9"/>
+    <path d="M150 111H250" stroke="#0072b2" stroke-width="9"/>
+    <g class="body">
+      <circle cx="5" cy="141" r="5" fill="#e69f00"/><text x="18" y="145">Direct</text>
+      <circle cx="5" cy="174" r="5" fill="#009e73"/><text x="18" y="178">Indirect</text>
+      <circle cx="5" cy="207" r="5" fill="#0072b2"/><text x="18" y="211">Network</text>
+    </g>
+    <g class="small"><text x="97" y="145">Local impact removed</text><text x="97" y="178">Cascade witnesses</text><text x="97" y="211">Route replacements</text></g>
+  </g>
+  <g transform="translate(640 40)">
+    <text class="step">03  /  COST CEILING</text>
+    <text class="heading" y="26">Budgeted portfolio</text>
+    <rect y="45" width="249" height="58" rx="8" fill="#e1f2fa"/>
+    <text class="body" x="12" y="68">Exact incremental evaluator</text>
+    <text class="small" x="12" y="87">Skip certified unchanged routes</text>
+    <path class="edge" d="M124 103v20" stroke="#395668"/>
+    <rect y="127" width="249" height="58" rx="8" fill="#def5ec"/>
+    <text class="body" x="12" y="150">Knapsack-guarded planner</text>
+    <text class="small" x="12" y="169">Recompute each marginal gain</text>
+    <text class="body" y="215">Selected</text>
+    <g stroke-width="1"><rect x="71" y="200" width="35" height="19" rx="4" fill="#0072b2"/><rect x="109" y="200" width="55" height="19" rx="4" fill="#009e73"/><rect x="167" y="200" width="36" height="19" rx="4" fill="#e69f00"/><rect x="206" y="200" width="42" height="19" rx="4" fill="#fff" stroke="#738898" stroke-dasharray="3 2"/></g>
+  </g>
+</svg>

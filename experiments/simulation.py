@@ -16,7 +16,13 @@ class Simulator:
     """
 
     def __init__(self, scenario, seed, trials=5000, max_hops=12, internal_foothold_prob=0.0,
-                 link_mitigation_overrides=None, dep_mitigation_overrides=None):
+                 link_mitigation_overrides=None, dep_mitigation_overrides=None, *,
+                 susceptibility_mode: str = "default", hop_decay: float = .86,
+                 failover_failure_prob: float = 0., common_cause_prob: float = 0.):
+        if not all(0 <= x <= 1 for x in (hop_decay, failover_failure_prob, common_cause_prob)):
+            raise ValueError("Decay and failure probabilities must be in [0, 1]")
+        if susceptibility_mode not in ("default", "linear_epss", "kev_heavy"):
+            raise ValueError(f"Unknown susceptibility mode: {susceptibility_mode}")
         if not 0 <= internal_foothold_prob <= 1:
             raise ValueError("Foothold probability must be in [0, 1]")
         self.trials = trials
@@ -68,10 +74,17 @@ class Simulator:
 
         exploit = np.array([(v.exploitability if v.exploitability is not None else 1.5) / 3.9
                             for v in self.vulns])
-        history = np.array([np.sqrt(v.epss or 0) for v in self.vulns])
         active = np.array([bool(v.kev or v.active_exploitation) for v in self.vulns])
-        exploit_logit = -4.45 + 2.0 * exploit + 3.35 * history + 1.10 * active + .8 * exploit * history
-        probability = 1 / (1 + np.exp(-exploit_logit))
+        if susceptibility_mode == "default":
+            history = np.array([np.sqrt(v.epss or 0) for v in self.vulns])
+            exploit_logit = -4.45 + 2.0 * exploit + 3.35 * history + 1.10 * active + .8 * exploit * history
+            probability = 1 / (1 + np.exp(-exploit_logit))
+        else:
+            ep = np.array([v.epss or 0 for v in self.vulns])
+            if susceptibility_mode == "linear_epss":
+                probability = np.clip(.03 + .55 * ep + .14 * exploit + .22 * active, .005, .98)
+            else:
+                probability = np.clip(.015 + .30 * ep + .10 * exploit + .50 * active, .005, .98)
         probability *= np.array([.7 if v.av == "A" else .33 if v.av == "P" else 1 for v in self.vulns])
         self.vuln_draws = self._draw(probability)
         self.disrupts = self._draw(np.array([min(.98, .10 + .82 * (v.impact / 6) ** 1.35)
@@ -81,7 +94,7 @@ class Simulator:
             e.access ** .8 * min(e.mitigation, links.get((e.source, e.target), e.mitigation)) ** .7
             for e in scenario.links])
         uniforms = self.rng.random((len(scenario.links), trials), dtype=np.float32)
-        self.access = tuple(np.packbits(uniforms < (edge_access * .86 ** hop)[:, None], axis=1)
+        self.access = tuple(np.packbits(uniforms < (edge_access * hop_decay ** hop)[:, None], axis=1)
                             for hop in range(max_hops))
         self.background = self._draw(np.array([.28 * e.baseline ** .8 for e in scenario.links]))
         self.forwarding = np.array([255 if e.forwarding else 0 for e in scenario.links], dtype=np.uint8)
@@ -102,6 +115,14 @@ class Simulator:
             self.initial_footholds = np.zeros((self.external, self.words), dtype=np.uint8)
             self.initial_footholds[eligible] = np.packbits(
                 foothold_rng.random((len(eligible), trials)) < rate, axis=1)
+        # Freeze failures across portfolios and all rounds of the same trial.
+        # A common cause is shared across consumers of the replica pool.
+        self.failures = None
+        if self.groups and (failover_failure_prob or common_cause_prob):
+            alt_rng = np.random.default_rng(seed + 991)
+            common = alt_rng.random(trials) < common_cause_prob
+            failover = alt_rng.random((len(self.groups), trials)) < failover_failure_prob
+            self.failures = np.packbits(failover | common, axis=1)
         self.outcome = lru_cache(maxsize=64)(self._outcome)
 
     def _draw(self, probabilities):
@@ -145,8 +166,14 @@ class Simulator:
             following = offline.copy()
             failed = offline[self.dep_sources] & self.cascade
             np.bitwise_or.at(following, self.dep_targets[self.ordinary], failed[self.ordinary])
-            for target, indices in self.groups:
-                following[target] |= np.bitwise_and.reduce(failed[indices], axis=0)
+            if self.failures is None:
+                for target, indices in self.groups:
+                    following[target] |= np.bitwise_and.reduce(failed[indices], axis=0)
+            else:
+                for (target, indices), mask in zip(self.groups, self.failures, strict=True):
+                    group_fail = failed[indices]
+                    following[target] |= (np.bitwise_and.reduce(group_fail, axis=0)
+                                          | (np.bitwise_or.reduce(group_fail, axis=0) & mask))
             if np.array_equal(following, offline):
                 break
             offline = following

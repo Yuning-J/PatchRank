@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "Please cite the VulRG preprint when you use PatchRank."
+type: software
+title: PatchRank
+version: "1.0.0"
+license: MIT
+repository-code: "https://github.com/Yuning-J/PatchRank"
+authors:
+  - family-names: Jiang
+    given-names: Yuning
+  - family-names: Oo
+    given-names: Nay
+  - family-names: Meng
+    given-names: Qiaoran
+  - family-names: Lim
+    given-names: Hoon Wei
+  - family-names: Sikdar
+    given-names: Biplab
+preferred-citation:
+  type: article
+  title: "VulRG: Multi-Level Explainable Vulnerability Patch Ranking for Complex Systems Using Graphs"
+  journal: arXiv
+  year: 2025
+  doi: "10.48550/arXiv.2502.11143"
+  url: "https://arxiv.org/abs/2502.11143"
+  authors:
+    - family-names: Jiang
+      given-names: Yuning
+    - family-names: Oo
+      given-names: Nay
+    - family-names: Meng
+      given-names: Qiaoran
+    - family-names: Lim
+      given-names: Hoon Wei
+    - family-names: Sikdar
+      given-names: Biplab

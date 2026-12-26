@@ -16,7 +16,7 @@ import networkx as nx
 from data.scenarios.synthetic_generator import generate
 from experiments.simulation import Simulator
 from vulrg import Config, RiskModel, exact_oracle_portfolios, load_named_scenario, load_scenario
-from vulrg.model import EPSILON, availability_impact, bounded_hop_paths, minmax
+from vulrg.model import EPSILON, horizon_decomposition, availability_impact, bounded_hop_paths, minmax
 from vulrg.optimizer import (Action, IncrementalEvaluator, _naive_ratio_extend, _ratio_extend,
                              actions_for, independent_portfolios,
                              largest_edge_synergy, nested_oracle_portfolios, oracle_portfolios,
@@ -1087,3 +1087,93 @@ class ThresholdOracleTests(unittest.TestCase):
                 self.assertEqual(patches_of(plans[budgets[-1]]), set(scenario.vulnerabilities))
                 for budget, plan in plans.items():
                     self.assertLessEqual(sum(a.cost for a in plan), budget)
+
+
+class HorizonTests(unittest.TestCase):
+    def test_decomposition_across_topologies(self):
+        systems = [load_named_scenario(name) for name in ("ES", "Boutique")]
+        systems.extend(scenario_from_dict(generate(120, 13100, architecture=a))
+                       for a in ("shared_transitive", "shared_two_brokers"))
+        for scenario in systems:
+            for uniform in (True, False):
+                config = Config(uniform_centrality=uniform)
+                patches = tuple(scenario.vulnerabilities)[::3]
+                full = RiskModel(scenario, config)
+                for h in (1, 2, 3):
+                    with self.subTest(scenario=scenario.id, uniform=uniform, h=h):
+                        short = RiskModel(scenario, replace(config, max_cascade_hops=h))
+                        result = horizon_decomposition(scenario, patches, short_hops=h, config=config)
+                        self.assertEqual(full.criticality, short.criticality)
+                        self.assertEqual(full.initial.network, short.initial.network)
+                        self.assertAlmostEqual(result["delta_total"],
+                                               full.initial.host_total - short.initial.host_total, delta=1e-12)
+                        deltas = result["per_instance_delta"]
+                        self.assertTrue(all(v >= 0 for v in deltas.values()))
+                        self.assertEqual(result["deep_instances"], sorted(k for k in deltas if deltas[k]))
+                        fixed = .5 * math.fsum(deltas[k] for k in patches)
+                        self.assertEqual(result["fixed_scale_diff"], fixed)
+                        gains = [m.initial.system - m.evaluate(patches).system for m in (full, short)]
+                        self.assertLess(abs(result["renormalized_diff"] - (gains[0] - gains[1])), 1e-12)
+                        for c, value in result["component_delta"].items():
+                            tight = result["prop5_tight_bound"][c]
+                            coarse = result["prop5_coarse_bound"][c]
+                            self.assertGreaterEqual(value, 0)
+                            self.assertLessEqual(value, tight + 1e-12)
+                            self.assertLessEqual(tight, coarse + 1e-12)
+                            if h == 3:
+                                self.assertEqual((result["deep_destinations"][c], tight, coarse), ([], 0, 0))
+                            self.assertLessEqual(value, result["component_upper_bound"][c] + 1e-12)
+                        if h == 3:
+                            self.assertEqual(result["delta_total"], 0)
+                            self.assertEqual(result["deep_instances"], [])
+
+    def test_provider_depth_and_stronger_alternate_routes(self):
+        for name, depth in (("shared_transitive", 2), ("shared_two_brokers", 3)):
+            scenario = scenario_from_dict(generate(120, 13100, architecture=name))
+            result = horizon_decomposition(scenario, short_hops=2)
+            # OS findings can reach the service and then traverse the brokers.
+            # The service itself saturates one hop earlier in the one-broker design.
+            self.assertEqual(result["component_delta"]["a0006.service"] > 0, depth == 3)
+            service = replace(scenario, dependencies=tuple(e for e in scenario.dependencies
+                              if e.prerequisite.endswith(".service") and e.dependent.endswith(".service")))
+            result = horizon_decomposition(service, short_hops=2)
+            self.assertEqual(result["max_downstream_hops"], depth)
+            self.assertEqual(result["delta_total"] > 0, depth == 3)
+            self.assertEqual(result["shortest_hop_bound"], result["component_upper_bound"])
+        # A longer path can improve on the single SR edge from OS to service.
+        result = horizon_decomposition(scenario)
+        self.assertTrue(any(result["component_delta"][c] > bound + 1e-12
+                            for c, bound in result["shortest_hop_bound"].items()))
+
+    def test_triangle_longer_transfer_and_simple_path_bounds(self):
+        raw = fixture(("a", "b", "c"))
+        dependency(raw, "b.os", "a.os", mitigation=.7 / .75)
+        dependency(raw, "c.os", "b.os", mitigation=.7 / .75)
+        dependency(raw, "c.os", "a.os", "SR", .8)
+        # Do not count the return to a, or a repeated vertex on a longer walk.
+        dependency(raw, "a.os", "b.os", "SR", .8)
+        scenario = scenario_from_dict(raw)
+        config = Config(uniform_centrality=True)
+        w = RiskModel(scenario, config).centrality["c.os"]  # Equal asset criticalities.
+        result = horizon_decomposition(scenario, short_hops=1, full_hops=3, config=config)
+        self.assertEqual(result["deep_destinations"]["a.os"], ["c.os"])
+        self.assertEqual(result["shortest_hop_bound"]["a.os"], 0)
+        self.assertAlmostEqual(result["component_delta"]["a.os"], w * (.49 - .4))
+        self.assertAlmostEqual(result["prop5_tight_bound"]["a.os"], w * (.49 - .4))
+        self.assertAlmostEqual(result["prop5_coarse_bound"]["a.os"], w * .49)
+        # A stronger direct edge makes the tight bound zero, while c remains deep.
+        raw["dependencies"][2].update(rules=["ER"], mitigation=.7 / .75)
+        result = horizon_decomposition(scenario_from_dict(raw), config=config)
+        self.assertEqual(result["deep_destinations"]["a.os"], ["c.os"])
+        self.assertEqual(result["prop5_tight_bound"]["a.os"], 0)
+        self.assertAlmostEqual(result["prop5_coarse_bound"]["a.os"], w * .49)
+
+    def test_degenerate_horizons(self):
+        scenario = replace(load_named_scenario("ES"), links=())
+        result = horizon_decomposition(scenario, scenario.vulnerabilities)
+        self.assertEqual(result["fixed_scale_diff"], result["renormalized_diff"])
+        empty = horizon_decomposition(replace(scenario, dependencies=()))
+        self.assertEqual((empty["rho_max"], empty["max_downstream_hops"], empty["delta_total"]), (0, 0, 0))
+        for h in (True, 0, 4):
+            with self.assertRaises(ValueError):
+                horizon_decomposition(scenario, short_hops=h)

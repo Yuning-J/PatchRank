@@ -28,13 +28,13 @@ FIGURE_WIDTH_POINTS = FIGURE_WIDTH_INCHES * POINTS_PER_INCH
 
 # Native figure heights in inches.
 ARCHITECTURE_HEIGHT = 2.32
-AURC_HEIGHT = 2.68
+AURC_HEIGHT = 2.40
 NP_HEIGHT = 1.78
 ABLATION_HEIGHT = 2.04
-SENSITIVITY_HEIGHT = 2.25
+SENSITIVITY_HEIGHT = 1.98
 SCALABILITY_HEIGHT = 1.78
 REGIME_NOISE_HEIGHT = 1.88
-E7_HEIGHT = 1.98
+E7_HEIGHT = 2.12
 
 # Okabe-Ito colorblind-safe hues.
 BLUE = "#0072B2"
@@ -456,7 +456,7 @@ def _aurc(curve_rows, root):
 
     fig = _new_figure(AURC_HEIGHT)
     # The right margin leaves room for the last column title, which is wider than its panel.
-    grid_left, grid_bottom, panel_width, panel_height = 36.0, 25.0, 66.0, 66.0
+    grid_left, grid_bottom, panel_width, panel_height = 36.0, 25.0, 66.0, 54.0
     column_gap, row_gap = 30.0, 9.0
     for column, (scenario, column_title) in enumerate(zip(scenarios, column_titles, strict=True)):
         for row_index, (endpoint, axis_label) in enumerate(endpoints):
@@ -482,7 +482,7 @@ def _aurc(curve_rows, root):
                 ax.set_title(column_title, fontsize=PANEL_TITLE_SIZE, weight="bold", pad=4)
             if column == 0:
                 ax.set_ylabel(axis_label, labelpad=2)
-                ax.yaxis.set_label_coords(-.40, .5)
+                ax.yaxis.set_label_coords(-.40, .59 if not is_bottom_row else .44)
 
     grid_width = len(scenarios) * panel_width + (len(scenarios) - 1) * column_gap
     fig.text((grid_left + grid_width / 2) / FIGURE_WIDTH_POINTS, 2.5 / _figure_height_points(fig),
@@ -688,7 +688,7 @@ def _sensitivity(sensitivity_rows, root):
 
     fig = _new_figure(SENSITIVITY_HEIGHT)
     columns = 3
-    grid_left, grid_bottom, panel_width, panel_height = 40.0, 15.0, 137.0, 48.0
+    grid_left, grid_bottom, panel_width, panel_height = 40.0, 15.0, 137.0, 36.0
     column_gap, row_gap = 10.0, 26.0
     for panel_index, (parameter, title, default_value) in enumerate(SENSITIVITY_PANELS):
         column = panel_index % columns
@@ -927,18 +927,40 @@ def _regime_and_noise(regime_rows, noise_rows, root):
 
 # Fig. 2: matched architectures, fan-out and package coverage
 
-def _e7_architecture(arch_rows, fanout_rows, contrasts, root):
+def _e7_architecture(arch_rows, fanout_rows, contrasts, root, depth_rows=None):
     fig = _new_figure(E7_HEIGHT)
-    design = _add_axes(fig, 30, 42, 157, 81)
-    sweep = _add_axes(fig, 222, 42, 126, 81)
-    packages = _add_axes(fig, 383, 42, 126, 81)
-    for ax, title, left in (
-            (design, "(a) Matched 24-consumer architectures", 3),
-            (sweep, "(b) Shared fan-out dose-response", 199),
-            (packages, "(c) Granularity & RCE piggybacking", 359)):
+    design = _add_axes(fig, 25, 60, 116, 67)
+    horizon = _add_axes(fig, 172, 60, 87, 67)
+    budget = _add_axes(fig, 284, 60, 102, 67)
+    sweep = _add_axes(fig, 410, 60, 99, 67)
+    for ax, title, subtitle, left in (
+            (design, "(a) Matched 24-consumer designs", "Loss AURC · Pure-EPSS", 2),
+            (horizon, "(b) Horizon step-down", "Loss AURC · uniform weights", 148),
+            (budget, "(c) Budget-conditioned depth gain", "Full − 1-Hop residual (pp)", 255),
+            (sweep, "(d) Fan-out & RCE piggybacking", "Full − No-DepGraph AURC (pp)", 392)):
         _style_axes(ax)
-        _panel_title(fig, ax, title, left, 7)
-        ax.tick_params(labelsize=6.5, pad=2)
+        fig.text(left / FIGURE_WIDTH_POINTS, .99, title, fontsize=6.8, weight="bold", va="top")
+        fig.text(left / FIGURE_WIDTH_POINTS, .925, subtitle, fontsize=6.8, color=SLATE, va="top")
+        ax.tick_params(labelsize=6.8, pad=1.6)
+
+    def estimates(records, scale=1):
+        return tuple(np.array([r[k] * scale for r in records]) for k in ("mean", "lower_95", "upper_95"))
+
+    def points(ax, x, records, color, marker, label, style="none"):
+        y, low, high = estimates(records)
+        ax.errorbar(x, y, yerr=[y - low, high - y], color=color, fmt=marker, ls=style,
+                    capsize=1.4, ms=3, lw=.9, label=label)
+
+    def band(ax, x, records, color, marker, label, style):
+        y, low, high = estimates(records, 100)
+        ax.fill_between(x, low, high, color=color, alpha=.2, linewidth=0)
+        ax.plot(x, y, marker=marker, color=color, ls=style, lw=1, ms=3, label=label)
+
+    def legend(ax, center, columns):
+        ax.legend(frameon=False, fontsize=6.8, ncol=columns, columnspacing=.65, handlelength=1.25,
+                  labelspacing=.29, handletextpad=.4, loc="lower center", borderpad=0, borderaxespad=0,
+                  bbox_to_anchor=(center / FIGURE_WIDTH_POINTS, .015), bbox_transform=fig.transFigure)
+
     rows = {(r["architecture"], r["policy"]): r for r in arch_rows
             if r["mode"] == "instance" and r["endpoint"] == "business_loss" and r["prior"] == "Pure-EPSS"}
     names = ("isolated", "shared_spof", "shared_transitive", "shared_redundant")
@@ -946,45 +968,65 @@ def _e7_architecture(arch_rows, fanout_rows, contrasts, root):
                 ("Direct-Consumer (1-Hop)", "Direct-1Hop", VERMILION, "^"),
                 ("Multi-Hop (Uniform-Cent)", "3-Hop (Unif)", "#854E99", "v"),
                 ("Full-VulRG", "Full-VulRG", BLUE, "o"), ("Oracle-Index", "Oracle-Index", TEAL, "D"))
-
-    def points(ax, x, records, scale, color, marker, label):
-        y, low, high = (np.array([r[k] * scale for r in records]) for k in ("mean", "lower_95", "upper_95"))
-        ax.errorbar(x, y, yerr=[y - low, high - y], color=color, fmt=marker, capsize=1.5,
-                    ms=3.4, lw=.85, label=label)
-
+    positions = np.array([0, 1, 2, 3.24])
     for i, (key, label, color, marker) in enumerate(policies):
-        points(design, np.arange(4) + (i - 2) * .16, [rows[a, key] for a in names], 1, color, marker, label)
-    design.set_xticks(range(4), ("Isolated", "1-Hop\nSPOF", "2-Hop\nTransitive", "4-Replica\nHA"))
-    design.set_ylabel("Loss AURC", fontsize=7, labelpad=1)
-    design.legend(frameon=False, ncol=3, loc="upper center", bbox_to_anchor=(.5, -.225),
-                  columnspacing=.85, handletextpad=.28, handlelength=.85, fontsize=6.4, labelspacing=.25)
-    for ax in (sweep, packages):
-        ax.axhline(0, color=SLATE, linestyle=DASHED, lw=.85)
-        ax.set_ylabel("Loss difference (pp)", fontsize=7, labelpad=1)
-        ax.set_ylim(-8.3, .6)
-        ax.set_yticks([-8, -6, -4, -2, 0])
-    pairs = {(r["mode"], r["architecture"], r["prior"]): r for r in contrasts
-             if r["statistic"] == "full_minus_no_dep" and r["endpoint"] == "business_loss"}
-    for prior, marker, color, style, offset in (("Pure-EPSS", "o", BLUE, "-", -.11),
-                                                ("VulRG-EL", "^", VERMILION, "--", .11)):
+        points(design, positions + (i - 2) * .16, [rows[a, key] for a in names], color, marker, label)
+    design.set_xticks(positions, ("Isolated", "1-Hop\nSPOF", "1-Broker", "4-Replica\nHA"))
+    design.set_yticks(np.arange(.10, .19, .02))
+    design.margins(x=.035)
+    legend(design, 73, 2)
+
+    priors = (("Pure-EPSS", BLUE, "o", "-"), ("VulRG-EL", VERMILION, "^", DASHED))
+    if depth_rows:
+        depth = [r for r in depth_rows if r["mode"] == "instance" and r["endpoint"] == "business_loss"]
+        areas = {(r["architecture"], r["prior"], r["policy"]): r for r in depth if r["statistic"] == "aurc"}
+        uniform = (policies[1][0], "Two-Hop (Uniform-Cent)", policies[2][0])
+        budget.axhline(0, color=SLATE, linestyle=DASHED, lw=.85)
+        for i, arch in enumerate(("shared_transitive", "shared_two_brokers")):
+            label = f"{i + 1}-Broker"
+            for j, (prior, color, _, _) in enumerate(priors):
+                points(horizon, np.arange(1, 4) + (2*i + j - 1.5) * .065,
+                       [areas[arch, prior, p] for p in uniform], color, "os"[i],
+                       label + (" · EPSS", " · EL")[j], ("-", DASHED)[i])
+            records = sorted((r for r in depth if r["architecture"] == arch and r["prior"] == "Pure-EPSS"
+                              and r["statistic"] == "budget_diff_full_minus_1hop"), key=itemgetter("budget_fraction"))
+            x = [r["budget_fraction"] * 100 for r in records]
+            color = (BLUE, VERMILION)[i]
+            band(budget, x, records, color, "os"[i], label, ("-", DASHED)[i])
+            index = x.index(20)
+            trough = records[index]["mean"] * 100
+            budget.annotate(_signed(trough, 1), (20, trough), xytext=(10, 1 if not i else -2),
+                            textcoords="offset points", fontsize=7, weight="bold", color=color)
+        horizon.set_xticks([1, 2, 3])
+        horizon.set_yticks([.08, .10, .12, .14])
+        horizon.set_xlabel("Horizon H (hops)", fontsize=7, labelpad=1)
+        budget.set_xticks([0, 20, 40, 60, 80, 100])
+        budget.set_xticks([10], minor=True)
+        budget.set_xlabel("Patch budget (%)", fontsize=7, labelpad=1)
+        budget.set_yticks([-16, -12, -8, -4, 0])
+        legend(horizon, 205, 1)
+        legend(budget, 329, 1)
+        fig.text(329 / FIGURE_WIDTH_POINTS, .16, "Pure-EPSS", fontsize=7, ha="center")
+    else:
+        for ax in (horizon, budget):
+            ax.set_axis_off()
+            ax.text(.5, .5, "Depth data unavailable", transform=ax.transAxes, ha="center", fontsize=7)
+
+    pairs = {r["architecture"]: r for r in contrasts if r["mode"] == "bundle" and r["prior"] == "Pure-EPSS"
+             and r["statistic"] == "full_minus_no_dep" and r["endpoint"] == "business_loss"}
+    for prior, color, marker, style in priors:
         paired = sorted((r for r in fanout_rows if r["mode"] == "instance"
                          and r["endpoint"] == "business_loss" and r["prior"] == prior
                          and r["statistic"] == "full_minus_no_dep"), key=itemgetter("shared_fanout"))
         x = [r["shared_fanout"] for r in paired]
-        mean, low, high = ([r[key] * 100 for r in paired] for key in ("mean", "lower_95", "upper_95"))
-        sweep.fill_between(x, low, high, color=color, alpha=.18, linewidth=0)
-        sweep.plot(x, mean, marker=marker, color=color, ls=style, lw=1, ms=3.4, label=prior)
-        cases = (("instance", "shared_spof"), ("bundle", "shared_spof"), ("bundle", "shared_spof_dos"))
-        points(packages, np.arange(3) + offset, [pairs[m, a, prior] for m, a in cases],
-               100, color, marker, prior)
+        band(sweep, x, paired, color, marker, prior, style)
+    for name, label, marker in (("shared_spof", "Bundle mixed", "D"), ("shared_spof_dos", "Bundle DoS-only", "s")):
+        sweep.plot(8, 100 * pairs[name]["mean"], marker=marker, ms=4, mec=INK, mfc="white", ls="none", label=label)
     sweep.set_xticks(x)
-    sweep.set_xlabel("Consumer pods", fontsize=7, labelpad=2)
-    packages.set_xlim(-.48, 2.48)
-    packages.set_xticks(range(3), ("Instance\nmixed", "Bundle\nmixed", "Bundle\nDoS only"))
-    for ax in (sweep, packages):
-        ax.legend(frameon=False, ncol=2, fontsize=6.5, loc="upper center", bbox_to_anchor=(.5, -.30),
-                  columnspacing=1, handlelength=1.6, handletextpad=.4)
-    _save(fig, root, "fig_e7_architecture", "Service sharing, dependency depth and upgrade granularity")
+    sweep.set_yticks([-8, -6, -4, -2, 0])
+    sweep.set_xlabel("Consumer pods F", fontsize=7, labelpad=1)
+    legend(sweep, 454, 1)
+    _save(fig, root, "fig_e7_architecture", "Service sharing, dependency depth, budgets and upgrades")
 
 
 def render_all(results, root):
@@ -1000,7 +1042,8 @@ def render_all(results, root):
                          "text.color": INK, "axes.labelcolor": INK}):
         if all((results / f"{name}.json").exists() for name in ("e7_architecture", "e7_fanout")):
             _e7_architecture(_read(results, "e7_architecture"), _read(results, "e7_fanout"),
-                             _read(results, "e7_contrasts"), root)
+                             _read(results, "e7_contrasts"), root,
+                             _read(results, "e7_depth_budget") if (results / "e7_depth_budget.json").exists() else None)
         walks = _read(results, "walkthrough")
         _architecture(walks, _read(results, "e6_foothold_advisory"), root)
         _aurc(_read(results, "e1_curves"), root)
@@ -1016,6 +1059,6 @@ if __name__ == "__main__":
     project = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=project / "results")
-    parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--output", type=Path, default=project / "results/figures")
     options = parser.parse_args()
-    render_all(options.results, options.output or (options.results / "figures"))
+    render_all(options.results, options.output)

@@ -1,5 +1,6 @@
 """VulRG dual-graph vulnerability prioritization and counterfactual explanation engine."""
-from .model import Config, RiskModel
+from .api import explain_action, list_scenarios, plan_portfolio, rank_actions, validate_scenario
+from .model import Config, RiskModel, horizon_decomposition
 from .optimizer import (
     IncrementalEvaluator,
     actions_for,
@@ -14,6 +15,12 @@ from .scenario import NAMED_SCENARIOS, load_named_scenario, load_scenario
 
 __all__ = [
     "Config",
+    "explain_action",
+    "list_scenarios",
+    "plan_portfolio",
+    "rank_actions",
+    "validate_scenario",
+    "horizon_decomposition",
     "IncrementalEvaluator",
     "NAMED_SCENARIOS",
     "RiskModel",

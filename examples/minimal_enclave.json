@@ -1,0 +1,201 @@
+{
+  "id": "minimal_enclave",
+  "snapshot_date": "2024-08-08",
+  "provenance": "Illustrative placements with dated benchmark signals. Verify affected versions independently.",
+  "hosts": [
+    "gateway",
+    "api",
+    "db"
+  ],
+  "assets": [
+    {
+      "id": "gateway",
+      "name": "GATEWAY",
+      "host": "gateway",
+      "biz_level": 3,
+      "zone": "DMZ"
+    },
+    {
+      "id": "api",
+      "name": "API",
+      "host": "api",
+      "biz_level": 5,
+      "zone": "Internal"
+    },
+    {
+      "id": "db",
+      "name": "DB",
+      "host": "db",
+      "biz_level": 6,
+      "zone": "Core"
+    }
+  ],
+  "components": [
+    {
+      "id": "gateway.service",
+      "asset": "gateway",
+      "product": "Envoy Proxy",
+      "version": "1.26.3",
+      "cost": 1,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "api.service",
+      "asset": "api",
+      "product": "Go HTTP/gRPC Storefront",
+      "version": "1.20.7",
+      "cost": 2,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "db.service",
+      "asset": "db",
+      "product": "PostgreSQL Server",
+      "version": "15.3",
+      "cost": 3,
+      "downtime_hours": 0.75
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "gateway.service:CVE-2022-21654",
+      "asset": "gateway",
+      "component": "gateway.service",
+      "cve": "CVE-2022-21654",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-03-03",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-03-03",
+      "epss": 0.00213,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "foothold": true
+    },
+    {
+      "id": "api.service:CVE-2022-41723",
+      "asset": "api",
+      "component": "api.service",
+      "cve": "CVE-2022-41723",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-03-09",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-03-09",
+      "epss": 0.02413,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "foothold": false
+    },
+    {
+      "id": "api.service:CVE-2023-24538",
+      "asset": "api",
+      "component": "api.service",
+      "cve": "CVE-2023-24538",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-04-17",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-04-17",
+      "epss": 0.00554,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "foothold": true
+    },
+    {
+      "id": "db.service:CVE-2020-25695",
+      "asset": "db",
+      "component": "db.service",
+      "cve": "CVE-2020-25695",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.02575,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "foothold": true
+    }
+  ],
+  "dependencies": [
+    {
+      "dependent": "gateway.service",
+      "prerequisite": "api.service",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "api.service",
+      "prerequisite": "db.service",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.9
+    }
+  ],
+  "network": [
+    {
+      "source": "EXT",
+      "target": "gateway",
+      "access": 0.9,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": true,
+      "exposed_components": [
+        "gateway.service"
+      ]
+    },
+    {
+      "source": "gateway",
+      "target": "api",
+      "access": 0.9,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false,
+      "exposed_components": [
+        "api.service"
+      ]
+    },
+    {
+      "source": "api",
+      "target": "db",
+      "access": 0.9,
+      "mitigation": 0.9,
+      "baseline": 0.04,
+      "forwarding": false,
+      "exposed_components": [
+        "db.service"
+      ]
+    }
+  ],
+  "external_entries": [
+    "gateway"
+  ]
+}

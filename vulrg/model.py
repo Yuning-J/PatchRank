@@ -186,6 +186,22 @@ def _exact_weighted_betweenness(digraph, weight="distance"):
     return betweenness
 
 
+def _pagerank_without_scipy(graph):
+    """Unweighted PageRank with uniform personalization for core-only installs."""
+    n = len(graph)
+    rank = dict.fromkeys(graph, 1 / n)
+    for _ in range(1000):
+        dangling = math.fsum(rank[u] for u in graph if not graph[u])
+        updated = dict.fromkeys(graph, (.15 + .85 * dangling) / n)
+        for u in graph:
+            for v in graph[u]:
+                updated[v] += .85 * rank[u] / len(graph[u])
+        if math.fsum(abs(rank[u] - updated[u]) for u in graph) < n * 1e-13:
+            return updated
+        rank = updated
+    raise nx.PowerIterationFailedConvergence(1000)
+
+
 class RiskModel:
     def __init__(self, scenario, config=Config()):
         self.scenario = scenario
@@ -207,7 +223,12 @@ class RiskModel:
         self.propagation = self.fd.reverse(copy=True)
         degree = dict(self.propagation.out_degree(weight="rho"))
         between = _exact_weighted_betweenness(self.propagation)
-        rank = nx.pagerank(self.fd, alpha=.85, weight=None, tol=1e-13, max_iter=1000)
+        try:
+            rank = nx.pagerank(self.fd, alpha=.85, weight=None, tol=1e-13, max_iter=1000)
+        except ModuleNotFoundError as exc:
+            if exc.name != "scipy":
+                raise
+            rank = _pagerank_without_scipy(self.fd)
         self.centrality_raw = dict(degree=degree, betweenness=between, pagerank=rank)
         self.centrality_normalized = {name: minmax(values) for name, values in self.centrality_raw.items()}
         self.centrality = {
@@ -443,6 +464,10 @@ class RiskModel:
         if not patched <= self.scenario.vulnerabilities.keys():
             raise ValueError(f"Unknown patch instances: {sorted(patched - self.scenario.vulnerabilities.keys())}")
 
+    def evaluate(self, patched=()):
+        """Evaluate a set of patched instance IDs from the frozen snapshot."""
+        return self.full(patched)
+
     def full(self, patched):
         patched = frozenset(patched)
         self.validate_patches(patched)
@@ -520,3 +545,95 @@ class RiskModel:
                     cut_witnesses=sorted(cuts, key=lambda row: (-row["gross_route_drop"], row["path"])),
                     dependency_witnesses=sorted(dependency_effects,
                                                 key=lambda row: (-row["contribution"], row["path"])))
+
+
+def _deep_destinations(graph, source, short_hops, full_hops):
+    """Collect endpoints of simple paths in (short_hops, full_hops], once per endpoint."""
+    if short_hops == full_hops:
+        return []
+    destinations = set()
+    stack = [(source,)]
+    while stack:
+        path = stack.pop()
+        # Appending one vertex gives exactly len(path) edges.
+        for target in graph[path[-1]]:
+            if target in path:
+                continue
+            if len(path) > short_hops:
+                destinations.add(target)
+            if len(path) < full_hops:
+                stack.append(path + (target,))
+    return sorted(destinations)
+
+
+def horizon_decomposition(scenario, patched=(), *, short_hops: int = 1, full_hops: int = 3,
+                          config: Config = Config()) -> dict:
+    """Decompose the change in patch benefit at fixed centrality and criticality.
+
+    Proposition 5 includes both new and previously reachable destinations.
+    Enumerating simple paths can be exponential in the requested horizon.
+    The legacy shortest-hop bound and its exact improvement correction are
+    retained for comparison.
+    """
+    if (type(short_hops) is not int or type(full_hops) is not int
+            or not 1 <= short_hops <= full_hops):
+        raise ValueError("Expected 1 <= short_hops <= full_hops")
+    mode = config.effective_cascade_mode
+    if mode == "legacy_pl" or config.remote_dos_reachability:
+        raise ValueError("Horizon decomposition requires bounded cascades and fixed local multipliers")
+    model = RiskModel(scenario, replace(config, max_cascade_hops=full_hops))
+    patches = frozenset(patched)
+    model.validate_patches(patches)
+    graph = model.propagation
+    if mode == "none":
+        graph = nx.create_empty_copy(graph)
+    elif mode == "same_host":
+        hosts = {c: scenario.assets[v.asset].host for c, v in scenario.components.items()}
+        graph = nx.subgraph_view(graph, filter_edge=lambda u, v: hosts[u] == hosts[v])
+    rho = max((edge["rho"] for _, _, edge in graph.edges(data=True)), default=0.)
+    cap = rho ** (short_hops + 1)
+    deep, tight, coarse = {}, {}, {}
+    delta, geometric, bounds, short, full = {}, {}, {}, {}, {}
+    max_hops = 0
+    for c, component in scenario.components.items():
+        hops = nx.single_source_shortest_path_length(graph, c, cutoff=full_hops)
+        max_hops = max(max_hops, max(hops.values()))
+        near, _ = bounded_hop_paths(graph, c, short_hops)
+        far, _ = bounded_hop_paths(graph, c, full_hops)
+
+        def weight(distances):
+            return math.fsum(model._cascade_term(mode, component.asset, u, math.exp(-distance))
+                             for u, distance in distances.items() if u != c)
+
+        short[c], full[c] = weight(near), weight(far)
+        delta[c] = full[c] - short[c]
+        deep[c] = _deep_destinations(graph, c, short_hops, full_hops)
+        weights = {u: model._cascade_term(mode, component.asset, u, 1.) for u in deep[c]}
+        coarse[c] = cap * math.fsum(weights.values())
+        tight[c] = math.fsum(w * max(0., cap - math.exp(-near.get(u, math.inf)))
+                             for u, w in weights.items())
+        if not (0 <= delta[c] <= tight[c] + 1e-12 and tight[c] <= coarse[c] + 1e-12):
+            raise ArithmeticError(f"Invalid Proposition 5 bounds for {c}")
+        geometric[c] = cap * math.fsum(
+            model._cascade_term(mode, component.asset, u, 1.) for u, d in hops.items() if d > short_hops)
+        improvement = math.fsum(
+            model._cascade_term(mode, component.asset, u, math.exp(-far[u]) - math.exp(-near_dist))
+            for u, near_dist in near.items() if far[u] < near_dist)
+        bounds[c] = geometric[c] + improvement
+        if not 0 <= delta[c] <= bounds[c] + 1e-12:
+            raise ArithmeticError(f"Invalid transfer bound for {c}")
+    increments = {}
+    for key, risk in model.risks.items():
+        v = scenario.vulnerabilities[key]
+        increments[key] = model.criticality[v.asset] * risk.el * risk.pl * risk.impact * delta[v.component]
+    total = math.fsum(increments.values())
+    fixed = (1 - config.network_mix) * math.fsum(increments[key] for key in patches)
+    network = model.initial.network
+    fraction = (network - model.full(patches).network) / max(network, EPSILON) if network else 0.
+    return dict(fixed_scale_diff=fixed, renormalized_diff=fixed + config.network_mix * total * fraction,
+                delta_total=total, per_instance_delta=increments,
+                deep_instances=sorted(k for k, value in increments.items() if value > 0),
+                max_downstream_hops=max_hops, rho_max=rho, component_delta=delta,
+                short_weights=short, full_weights=full, shortest_hop_bound=geometric,
+                component_upper_bound=bounds, deep_destinations=deep,
+                prop5_tight_bound=tight, prop5_coarse_bound=coarse)

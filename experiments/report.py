@@ -83,10 +83,10 @@ def write_report(root):
     e5 = _read(root, "e5_scalability")
     e5_diag = _read_optional(root, "e5_diagnostics")
     e6_noise = _read_optional(root, "e6_noise")
-    historical = _read_optional(root, "e2_dated_replay")
+
     smoke = run["profile"] == "smoke"
     lines = [
-        "# VulRG Empirical Reproduction Summary",
+        "# PatchRank empirical summary",
         "",
         f"The {run['profile']} profile used {run['trials_per_configuration']:,} Monte Carlo trials per "
         f"configuration, {len(run['synthetic_seeds'])} Enterprise-120 seed(s), and "
@@ -95,7 +95,7 @@ def write_report(root):
         "## Reproduction",
         "",
         "```sh",
-        "python -m unittest discover -s tests -v",
+        "python -m unittest tests/test_model.py tests/test_cli.py tests/test_experiments.py -v",
         "python experiments/run_all.py --quick --workers 4" if smoke else "python experiments/run_all.py --workers 6",
         "```",
         "",
@@ -121,7 +121,7 @@ def write_report(root):
         f"and their interaction was {effects['interaction']:+.6f}. "
         f"The joint change was {effects['total']:+.6f}.",
         "",
-        "## E1 — Independent simulated outcomes and schedule variants",
+        "## E1 · Independent simulated outcomes and schedule variants",
         "",
         "The simulator samples susceptibility, reachability, interruption, and service failures on abstract "
         "inventories using a prespecified logistic susceptibility model, communication controls, forwarding "
@@ -206,7 +206,7 @@ def write_report(root):
     if e1_threat:
         lines += [
             "",
-            "## E1b — Assumed-breach threat regimes",
+            "## E1b · Assumed-breach threat regimes",
             "",
             "| Scenario | Foothold pi | Policy | Mix lambda | Compromise AURC [95% CI] | Loss AURC [95% CI] |",
             "|---|---:|---|---:|---:|---:|",
@@ -225,7 +225,7 @@ def write_report(root):
                                      f"{_interval(comp)} | {_interval(loss)} |")
     lines += [
         "",
-        "## E2 — Node priors and day-sealed chronological replay",
+        "## E2 · Node priors and day-sealed chronological replay",
         "",
         "AURC gain is prior-only AURC minus dual-graph AURC on identical evaluation trials and budgets.",
         "",
@@ -242,7 +242,9 @@ def write_report(root):
                        for x in (r, comp_gains[r["prior"]])) for r in loss_gains)
     lines += ["", f"{positive}/{len(loss_gains)} Enterprise-120 priors had descriptive unadjusted paired 95% "
               "intervals entirely above zero on both business loss and critical compromise."]
-    if historical:
+    historical = {key: _read_optional(root, "e2_dated_replay_" + key)
+                  for key in ("outcomes", "contrasts", "availability")}
+    if all(historical.values()):
         lines += [
             "",
             "The corrected /3.9 chronological replay uses the pinned day-sealed schema-7 archive and a shared "
@@ -280,7 +282,7 @@ def write_report(root):
         ]
     lines += [
         "",
-        "## E3 — VulRG-Seq ablations under VulRG-EL and static sensitivity",
+        "## E3 · VulRG-Seq ablations under VulRG-EL and static sensitivity",
         "",
         "| Enterprise-120 ablation | Loss AURC [95% CI] | Difference from full [95% CI], pp |",
         "|---|---:|---:|",
@@ -309,7 +311,7 @@ def write_report(root):
     max_all_closure = max(row[k] for row in closures for k in error_keys)
     lines += [
         "",
-        "## E4 — Accounting closure and internal/external witness interventions",
+        "## E4 · Accounting closure and internal/external witness interventions",
         "",
         f"{sum(row['passed'] for row in closures)}/{len(closures)} explanation cards passed all "
         f"<1e-12 closure checks (maximum system residual {max(row['closure_error'] for row in closures):.3g}; "
@@ -331,7 +333,7 @@ def write_report(root):
                          f"{row['win_rate']:.2%} | {row['tie_rate']:.2%} |")
     lines += [
         "",
-        "## E5 — Measured scalability and acceleration diagnostics",
+        "## E5 · Measured scalability and acceleration diagnostics",
         "",
         "| Assets | Actions | Build (s) | Score (s) | Full ranking (s) | Local ranking (s) | Speedup | Full/local peak RSS (MiB) | Max score error |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -356,7 +358,7 @@ def write_report(root):
     if e6_noise:
         lines += [
             "",
-            "## E6 — Observed dual-graph noise robustness on Enterprise-120",
+            "## E6 · Observed dual-graph noise robustness on Enterprise-120",
             "",
             "| Noise kind | Rate | Policy | Compromise AURC [95% CI] | Business loss AURC [95% CI] |",
             "|---|---:|---|---:|---:|",
@@ -392,7 +394,7 @@ def write_report(root):
                              f"| {_interval(row)} | {_interval(regret, 100)} |")
     architecture = _read_optional(root, "e7_architecture")
     if architecture:
-        lines += ["", "## E7 — Shared services on Enterprise-120", "",
+        lines += ["", "## E7 · Shared services on Enterprise-120", "",
                   "All four shared designs serve the same 24 consumers in pods 4 through 11. "
                   "The transitive design places a broker between consumers and the core. "
                   "The DoS control replaces the co-located RCE on each of four provider components. "
@@ -427,4 +429,43 @@ def write_report(root):
     depth = _read_optional(root, "e7_depth_budget")
     if depth:
         lines.extend(_depth_report(depth))
+    e8 = _read_optional(root, "e8_external_validity")
+    if e8:
+        lines.extend(_external_report(e8))
     (root / "SUMMARY_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+def _external_report(rows):
+    yield from ["", "## E8 · External validity and outcome sensitivity", "",
+                "Paired business-loss AURC differences in percentage points. Negative values favor "
+                "the first planner. Boutique intervals resample trial blocks. Enterprise intervals "
+                "also resample inventories. The omission controls use the intact simulator.", "",
+                "Imperfect and correlated failover lets a replica disruption reach a consumer "
+                "if its switchover fails (15%) or a pool-wide failover fault occurs (10%). "
+                "Healthy replicas remain online.", "",
+                "| Setting | Prior | Comparison | Difference [95% CI], pp |",
+                "|---|---|---|---:|"]
+    for row in rows:
+        if row["endpoint"] != "business_loss":
+            continue
+        name = row["statistic"]
+        if row["experiment"] == "cloud_boutique":
+            if name not in ("full_minus_no_dep", "full_minus_direct_1hop"):
+                continue
+            setting = "Boutique " + row["mode"]
+        elif row["prior"] != "Pure-EPSS":
+            continue
+        elif row["experiment"] == "outcome_misspecification":
+            if name not in ("full_minus_no_dep", "calibrated_minus_no_dep"):
+                continue
+            regime = row["regime"]
+            if regime == "imperfect_failover_ccf":
+                regime = "imperfect and correlated failover"
+            setting = row["architecture"] + " / " + regime
+        else:
+            if name != "correlated_minus_random":
+                continue
+            setting = f"{row['architecture']} / {row['removed_arcs']} omitted"
+        yield f"| {setting} | {row['prior']} | {name.replace('_', ' ')} | {_interval(row, 100)} |"
+    yield ""
+    yield ("The E8 tables include both priors, critical compromise, Boutique budget residuals "
+           "and fixed-centrality horizon increments.")

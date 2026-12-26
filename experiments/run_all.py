@@ -1,4 +1,4 @@
-"""Run the E1–E7 benchmark and regenerate its publication artifacts."""
+"""Run the E1–E8 benchmark and regenerate its report and figures."""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +28,7 @@ import numpy
 import scipy
 
 from data.scenarios.synthetic_generator import generate
-from experiments import architecture, faithfulness, noise, replay_attribution, threat_regime
+from experiments import architecture, external_validity, faithfulness, noise, replay_attribution, threat_regime
 from experiments.evaluation import CASES, aggregate, worker
 from experiments.scalability import SIZES, diagnostics, measure
 from experiments.walkthrough import np_factorial, walkthrough
@@ -68,12 +68,9 @@ def historical_replay(directory):
     table(directory, "e2_attribution_strata", attribution["yearly_strata"])
     table(directory, "e2_attribution_counterfactuals", attribution["counterfactuals"])
     table(directory, "e2_attribution_shift_share", [attribution["shift_share_2023_2026"]])
-    corrected = SCENARIOS / "dated_replay.json"
-    if corrected.exists():
-        replay = json.loads(corrected.read_text(encoding="utf-8"))
-        for name in ("outcomes", "contrasts", "availability"):
-            table(directory, "e2_dated_replay_" + name, replay[name])
-        write_json(directory / "e2_dated_replay.json", replay)
+    replay = json.loads((SCENARIOS / "dated_replay.json").read_text(encoding="utf-8"))
+    for key in ("outcomes", "contrasts", "availability"):
+        table(directory, "e2_dated_replay_" + key, replay[key])
 
 
 def _case(name, file, variant, seed, trials, draws, perturbations, sensitivity):
@@ -131,6 +128,7 @@ def benchmark(directory, workers, quick):
         for row in threat_regime.aggregate([r["threat"] for r in records if r["name"] == scenario], draws)]
     summary["e6_foothold_advisory"] = noise.es_advisory_sensitivity(SCENARIOS, trials, draws)
     summary["e6_noise"] = noise.aggregate([r["noise"] for r in records if "noise" in r], draws)
+    summary["e8_external_validity"] = external_validity.evaluate(quick=quick)
     for name, rows in summary.items():
         table(directory, name, rows)
     tables = {}
@@ -157,7 +155,6 @@ def benchmark(directory, workers, quick):
     for key in ("closures", "interventions", "summary", "external_summary", "external_restricted_summary"):
         write_csv(directory / (f"e4_{key}.csv"), faithful[key])
     historical_replay(directory)
-    sources = sorted(SCENARIOS.glob("*.json"))
     manifest = dict(
         profile="smoke" if quick else "full", trials_per_configuration=trials, bootstrap_draws=draws,
         cascade_mode=getattr(Config(), "cascade_mode", "v1"),
@@ -166,10 +163,26 @@ def benchmark(directory, workers, quick):
                           seed=outputs[i]["trial_seed"]) for i in range(len(jobs))],
         package_versions=dict(python=sys.version.split()[0], numpy=numpy.__version__,
                               scipy=scipy.__version__, networkx=networkx.__version__,
-                              matplotlib=matplotlib.__version__),
-        input_sha256={str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-                      for path in sources if path.is_file()})
-    write_json(directory / "manifest.json", manifest)
+                              matplotlib=matplotlib.__version__))
+    refresh_manifest(directory, quick, manifest)
+
+
+def refresh_manifest(directory, quick=False, manifest=None):
+    """Hash frozen inputs and result files, excluding this self-referencing manifest."""
+    path = directory / "manifest.json"
+    if manifest is None:
+        manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    inputs = sorted(SCENARIOS.glob("*.json"))
+    outputs = [p for p in sorted(directory.iterdir()) if p != path
+               and (p.suffix in (".json", ".csv") or p.name == "SUMMARY_REPORT.md")]
+    manifest["e8"] = dict(trials=512 if quick else TRIALS, draws=200 if quick else DRAWS,
+                          boutique_seed=external_validity.BOUTIQUE_SEED,
+                          synthetic_seeds=SYNTHETIC_SEEDS[:2] if quick else SYNTHETIC_SEEDS)
+    manifest["input_sha256"] = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+                                for p in inputs if p.is_file()}
+    manifest["output_sha256"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                                 for p in outputs if p.is_file()}
+    write_json(path, manifest)
 
 
 def _render(results, figures):
@@ -181,17 +194,25 @@ def _render(results, figures):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, default=3)
-    parser.add_argument("--stage", choices=("all", "benchmarks", "assemble"), default="all")
+    parser.add_argument("--stage", choices=("all", "benchmarks", "assemble", "external"), default="all")
     parser.add_argument("--scalability-input", type=Path, help="Reuse measured E5 results from the same protocol")
-    parser.add_argument("--quick", action="store_true", help="Isolated smoke-test artifacts; 512 trials and one seed")
+    parser.add_argument("--quick", action="store_true", help="Isolated smoke test with 512 trials")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be positive")
     results = ROOT / "results"
+    figures = ROOT / "results/figures"
     if args.quick:
         results = SMOKE_ROOT or results / "smoke"
-    figures = results / "figures"
+        figures = SMOKE_ROOT / "figures" if SMOKE_ROOT else figures / "smoke"
     results.mkdir(parents=True, exist_ok=True)
+    if args.stage == "external":
+        table(results, "e8_external_validity", external_validity.evaluate(quick=args.quick))
+        if (results / "e7_architecture.json").exists() and (results / "e5_scalability.json").exists():
+            from experiments.report import write_report
+            write_report(results)
+        refresh_manifest(results, args.quick)
+        return
     if args.stage in ("all", "benchmarks"):
         benchmark(results, args.workers, args.quick)
     if args.stage == "benchmarks":
@@ -211,6 +232,7 @@ def main():
     figures.mkdir(parents=True, exist_ok=True)
     _render(results, figures)
     write_report(results)
+    refresh_manifest(results, args.quick)
     print(f"Results and report written to {results}", flush=True)
 
 

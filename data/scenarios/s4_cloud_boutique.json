@@ -1,0 +1,1783 @@
+{
+  "id": "s4_cloud_boutique",
+  "snapshot_date": "2024-08-08",
+  "provenance": "Cloud-native e-commerce microservice reference deployment (Online Boutique call graph); dated signals: day-sealed schema-7 b4411a2767ffaab18e75a27d0407a7d1d7bc80a9a5051b9c3a6b2690a4bb202b",
+  "hosts": [
+    "h-ingress",
+    "h-frontend",
+    "h-checkout",
+    "h-recommendation",
+    "h-ad",
+    "h-currency",
+    "h-email",
+    "h-cart",
+    "h-payment",
+    "h-shipping",
+    "h-productcatalog",
+    "h-ops_gw",
+    "h-redis",
+    "h-postgres",
+    "h-auth"
+  ],
+  "assets": [
+    {
+      "id": "ingress",
+      "name": "Envoy Ingress Gateway",
+      "host": "h-ingress",
+      "biz_level": 3,
+      "zone": "Ingress"
+    },
+    {
+      "id": "frontend",
+      "name": "Storefront Web Frontend",
+      "host": "h-frontend",
+      "biz_level": 6,
+      "zone": "Frontend"
+    },
+    {
+      "id": "checkout",
+      "name": "Checkout Orchestrator",
+      "host": "h-checkout",
+      "biz_level": 6,
+      "zone": "Orchestration"
+    },
+    {
+      "id": "recommendation",
+      "name": "Recommendation Service",
+      "host": "h-recommendation",
+      "biz_level": 5,
+      "zone": "Orchestration"
+    },
+    {
+      "id": "ad",
+      "name": "Contextual Ad Service",
+      "host": "h-ad",
+      "biz_level": 3,
+      "zone": "Domain"
+    },
+    {
+      "id": "currency",
+      "name": "Currency Conversion Service",
+      "host": "h-currency",
+      "biz_level": 3,
+      "zone": "Domain"
+    },
+    {
+      "id": "email",
+      "name": "Order Confirmation Mailer",
+      "host": "h-email",
+      "biz_level": 2,
+      "zone": "Domain"
+    },
+    {
+      "id": "cart",
+      "name": "Shopping Cart Broker",
+      "host": "h-cart",
+      "biz_level": 2,
+      "zone": "Broker"
+    },
+    {
+      "id": "payment",
+      "name": "Payment Gateway Broker",
+      "host": "h-payment",
+      "biz_level": 2,
+      "zone": "Broker"
+    },
+    {
+      "id": "shipping",
+      "name": "Shipping Quote Broker",
+      "host": "h-shipping",
+      "biz_level": 2,
+      "zone": "Broker"
+    },
+    {
+      "id": "productcatalog",
+      "name": "Product Catalog Broker",
+      "host": "h-productcatalog",
+      "biz_level": 2,
+      "zone": "Broker"
+    },
+    {
+      "id": "ops_gw",
+      "name": "Platform Ops Bastion",
+      "host": "h-ops_gw",
+      "biz_level": 2,
+      "zone": "Platform"
+    },
+    {
+      "id": "redis",
+      "name": "Cart Redis State Store",
+      "host": "h-redis",
+      "biz_level": 2,
+      "zone": "Data"
+    },
+    {
+      "id": "postgres",
+      "name": "Order & Catalog PostgreSQL",
+      "host": "h-postgres",
+      "biz_level": 2,
+      "zone": "Data"
+    },
+    {
+      "id": "auth",
+      "name": "Internal OIDC Token Service",
+      "host": "h-auth",
+      "biz_level": 2,
+      "zone": "Data"
+    }
+  ],
+  "components": [
+    {
+      "id": "ingress.envoy",
+      "asset": "ingress",
+      "product": "Envoy Proxy",
+      "version": "1.26.3",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "ingress.os",
+      "asset": "ingress",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "frontend.app",
+      "asset": "frontend",
+      "product": "Go HTTP/gRPC Storefront",
+      "version": "1.20.7",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "frontend.os",
+      "asset": "frontend",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 1.0
+    },
+    {
+      "id": "checkout.app",
+      "asset": "checkout",
+      "product": "Go gRPC Checkout Service",
+      "version": "1.20.7",
+      "cost": 4,
+      "downtime_hours": 2.0
+    },
+    {
+      "id": "checkout.os",
+      "asset": "checkout",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 1.0
+    },
+    {
+      "id": "recommendation.app",
+      "asset": "recommendation",
+      "product": "Python Flask/Werkzeug Service",
+      "version": "2.2.3",
+      "cost": 3,
+      "downtime_hours": 1.5
+    },
+    {
+      "id": "recommendation.os",
+      "asset": "recommendation",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 1.0
+    },
+    {
+      "id": "ad.app",
+      "asset": "ad",
+      "product": "Spring Cloud / Netty Ad Service",
+      "version": "3.1.4",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "ad.os",
+      "asset": "ad",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "currency.app",
+      "asset": "currency",
+      "product": "Node.js Currency Service",
+      "version": "18.17.0",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "currency.os",
+      "asset": "currency",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "email.app",
+      "asset": "email",
+      "product": "Python Werkzeug/urllib3 Mailer",
+      "version": "2.2.3",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "email.os",
+      "asset": "email",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "cart.app",
+      "asset": "cart",
+      "product": "Netty gRPC Cart Service",
+      "version": "4.1.90",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "cart.os",
+      "asset": "cart",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "payment.app",
+      "asset": "payment",
+      "product": "Node.js Payment Service",
+      "version": "18.17.0",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "payment.os",
+      "asset": "payment",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "shipping.app",
+      "asset": "shipping",
+      "product": "Go gRPC Shipping Service",
+      "version": "1.20.7",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "shipping.os",
+      "asset": "shipping",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "productcatalog.app",
+      "asset": "productcatalog",
+      "product": "Go gRPC Catalog Service",
+      "version": "1.20.7",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "productcatalog.os",
+      "asset": "productcatalog",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "ops_gw.sshd",
+      "asset": "ops_gw",
+      "product": "OpenSSH Bastion",
+      "version": "9.3p1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "ops_gw.os",
+      "asset": "ops_gw",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "redis.db",
+      "asset": "redis",
+      "product": "Redis In-Memory Store",
+      "version": "7.0.11",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "redis.os",
+      "asset": "redis",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "postgres.db",
+      "asset": "postgres",
+      "product": "PostgreSQL Server",
+      "version": "15.3",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "postgres.os",
+      "asset": "postgres",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    },
+    {
+      "id": "auth.idp",
+      "asset": "auth",
+      "product": "Keycloak / OpenSSL Token Broker",
+      "version": "21.1.2",
+      "cost": 3,
+      "downtime_hours": 0.75
+    },
+    {
+      "id": "auth.os",
+      "asset": "auth",
+      "product": "Debian Container Base",
+      "version": "12.1",
+      "cost": 2,
+      "downtime_hours": 0.5
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "ingress.envoy:CVE-2019-15226",
+      "asset": "ingress",
+      "component": "ingress.envoy",
+      "cve": "CVE-2019-15226",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.00907,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "envoyproxy:envoy"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "ingress.envoy:CVE-2022-21654",
+      "asset": "ingress",
+      "component": "ingress.envoy",
+      "cve": "CVE-2022-21654",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-03-03",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-03-03",
+      "epss": 0.00213,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "envoyproxy:envoy"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "ingress.envoy:CVE-2023-35945",
+      "asset": "ingress",
+      "component": "ingress.envoy",
+      "cve": "CVE-2023-35945",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-07-25",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-07-25",
+      "epss": 0.00078,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "envoyproxy:envoy",
+        "nghttp2:nghttp2"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "ingress.os:CVE-2023-4911",
+      "asset": "ingress",
+      "component": "ingress.os",
+      "cve": "CVE-2023-4911",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-10-05",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-10-05",
+      "epss": 0.01669,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "gnu:glibc",
+        "redhat:codeready_linux_builder_eus",
+        "redhat:codeready_linux_builder_for_arm64_eus",
+        "redhat:codeready_linux_builder_for_ibm_z_systems_eus",
+        "redhat:codeready_linux_builder_for_power_little_endian_eus",
+        "redhat:enterprise_linux",
+        "redhat:enterprise_linux_eus",
+        "redhat:enterprise_linux_for_arm_64_eus",
+        "redhat:enterprise_linux_for_ibm_z_systems_eus_s390x",
+        "redhat:enterprise_linux_for_power_big_endian_eus",
+        "redhat:enterprise_linux_server_aus",
+        "redhat:enterprise_linux_server_tus",
+        "redhat:virtualization",
+        "redhat:virtualization_host"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "frontend.app:CVE-2022-41723",
+      "asset": "frontend",
+      "component": "frontend.app",
+      "cve": "CVE-2022-41723",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-03-09",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-03-09",
+      "epss": 0.02413,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "golang:go",
+        "golang:hpack",
+        "golang:http2"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "frontend.app:CVE-2023-24538",
+      "asset": "frontend",
+      "component": "frontend.app",
+      "cve": "CVE-2023-24538",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-04-17",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-04-17",
+      "epss": 0.00554,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "golang:go"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "checkout.app:CVE-2023-29402",
+      "asset": "checkout",
+      "component": "checkout.app",
+      "cve": "CVE-2023-29402",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-06-16",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-06-16",
+      "epss": 0.0062,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "golang:go"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "checkout.app:CVE-2023-4785",
+      "asset": "checkout",
+      "component": "checkout.app",
+      "cve": "CVE-2023-4785",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-09-19",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-09-19",
+      "epss": 0.00055,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "grpc:grpc"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "recommendation.app:CVE-2019-14322",
+      "asset": "recommendation",
+      "component": "recommendation.app",
+      "cve": "CVE-2019-14322",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-01-31",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2023-01-31",
+      "epss": 0.72134,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "palletsprojects:werkzeug"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "recommendation.app:CVE-2023-30861",
+      "asset": "recommendation",
+      "component": "recommendation.app",
+      "cve": "CVE-2023-30861",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-05-10",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2023-05-10",
+      "epss": 0.00208,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "palletsprojects:flask"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "ad.app:CVE-2021-22053",
+      "asset": "ad",
+      "component": "ad.app",
+      "cve": "CVE-2021-22053",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-11-23",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-11-23",
+      "epss": 0.54052,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "vmware:spring_cloud_netflix"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "ad.app:CVE-2021-21295",
+      "asset": "ad",
+      "component": "ad.app",
+      "cve": "CVE-2021-21295",
+      "av": "N",
+      "cvss": 5.9,
+      "exploitability": 2.2211673,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.18568,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "apache:kudu",
+        "apache:zookeeper",
+        "debian:debian_linux",
+        "netapp:oncommand_api_services",
+        "netapp:oncommand_workflow_automation",
+        "netty:netty",
+        "oracle:communications_cloud_native_core_policy",
+        "quarkus:quarkus"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "currency.app:CVE-2019-9514",
+      "asset": "currency",
+      "component": "currency.app",
+      "cve": "CVE-2019-9514",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.7923,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "apache:traffic_server",
+        "apple:swiftnio",
+        "canonical:ubuntu_linux",
+        "debian:debian_linux",
+        "f5:big-ip_local_traffic_manager",
+        "fedoraproject:fedora",
+        "mcafee:web_gateway",
+        "netapp:cloud_insights",
+        "netapp:trident",
+        "nodejs:node.js",
+        "opensuse:leap",
+        "oracle:graalvm",
+        "redhat:developer_tools",
+        "redhat:enterprise_linux",
+        "redhat:enterprise_linux_eus",
+        "redhat:enterprise_linux_server",
+        "redhat:enterprise_linux_workstation",
+        "redhat:jboss_core_services",
+        "redhat:jboss_enterprise_application_platform",
+        "redhat:openshift_container_platform",
+        "redhat:openshift_service_mesh",
+        "redhat:openstack",
+        "redhat:quay",
+        "redhat:single_sign-on",
+        "redhat:software_collections",
+        "synology:diskstation_manager",
+        "synology:skynas",
+        "synology:vs960hd_firmware"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "currency.app:CVE-2022-3602",
+      "asset": "currency",
+      "component": "currency.app",
+      "cve": "CVE-2022-3602",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-11-04",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2022-11-04",
+      "epss": 0.10159,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "netapp:clustered_data_ontap",
+        "nodejs:node.js",
+        "openssl:openssl"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "email.app:CVE-2023-25577",
+      "asset": "email",
+      "component": "email.app",
+      "cve": "CVE-2023-25577",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-02-23",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-02-23",
+      "epss": 0.00174,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "palletsprojects:werkzeug"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "email.app:CVE-2023-43804",
+      "asset": "email",
+      "component": "email.app",
+      "cve": "CVE-2023-43804",
+      "av": "N",
+      "cvss": 8.1,
+      "exploitability": 2.83525473,
+      "impact": 5.177088,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-10-10",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
+      "cvss_vector_date": "2023-10-10",
+      "epss": 0.00084,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "python:urllib3"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "cart.app:CVE-2021-21409",
+      "asset": "cart",
+      "component": "cart.app",
+      "cve": "CVE-2021-21409",
+      "av": "N",
+      "cvss": 5.9,
+      "exploitability": 2.2211673,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-12-08",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:H/A:N",
+      "cvss_vector_date": "2021-12-08",
+      "epss": 0.01802,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "netapp:oncommand_api_services",
+        "netapp:oncommand_workflow_automation",
+        "netty:netty",
+        "oracle:banking_corporate_lending_process_management",
+        "oracle:banking_credit_facilities_process_management",
+        "oracle:banking_trade_finance_process_management",
+        "oracle:coherence",
+        "oracle:communications_brm_-_elastic_charging_engine",
+        "oracle:communications_cloud_native_core_console",
+        "oracle:communications_cloud_native_core_policy",
+        "oracle:communications_design_studio",
+        "oracle:communications_messaging_server",
+        "oracle:helidon",
+        "oracle:jd_edwards_enterpriseone_tools",
+        "oracle:nosql_database",
+        "oracle:primavera_gateway",
+        "quarkus:quarkus"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "cart.app:CVE-2023-34462",
+      "asset": "cart",
+      "component": "cart.app",
+      "cve": "CVE-2023-34462",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 2.83525473,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-06-30",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-06-30",
+      "epss": 0.00116,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "netty:netty"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "payment.app:CVE-2019-9512",
+      "asset": "payment",
+      "component": "payment.app",
+      "cve": "CVE-2019-9512",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-08-12",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2022-08-12",
+      "epss": 0.14939,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "apache:traffic_server",
+        "apple:swiftnio",
+        "debian:debian_linux",
+        "nodejs:node.js"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "payment.app:CVE-2023-32002",
+      "asset": "payment",
+      "component": "payment.app",
+      "cve": "CVE-2023-32002",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-08-24",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-08-24",
+      "epss": 0.00105,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "nodejs:node.js"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "shipping.app:CVE-2020-16845",
+      "asset": "shipping",
+      "component": "shipping.app",
+      "cve": "CVE-2020-16845",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.04231,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "golang:go",
+        "opensuse:leap"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "shipping.app:CVE-2023-32731",
+      "asset": "shipping",
+      "component": "shipping.app",
+      "cve": "CVE-2023-32731",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-06-15",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2023-06-15",
+      "epss": 0.00202,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "grpc:grpc"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "productcatalog.app:CVE-2022-27664",
+      "asset": "productcatalog",
+      "component": "productcatalog.app",
+      "cve": "CVE-2022-27664",
+      "av": "N",
+      "cvss": 7.5,
+      "exploitability": 3.887042775,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-09-09",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2022-09-09",
+      "epss": 0.00239,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "golang:go"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "ops_gw.sshd:CVE-2023-38408",
+      "asset": "ops_gw",
+      "component": "ops_gw.sshd",
+      "cve": "CVE-2023-38408",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-07-31",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-07-31",
+      "epss": 0.04701,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "openbsd:openssh"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "ops_gw.os:CVE-2024-1086",
+      "asset": "ops_gw",
+      "component": "ops_gw.os",
+      "cve": "CVE-2024-1086",
+      "av": "L",
+      "cvss": 7.8,
+      "exploitability": 1.83457659,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2024-02-05",
+      "cvss_vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2024-02-05",
+      "epss": 0.0021,
+      "kev": true,
+      "active_exploitation": true,
+      "exploit_exists": true,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "linux:linux_kernel",
+        "redhat:enterprise_linux_desktop",
+        "redhat:enterprise_linux_for_ibm_z_systems",
+        "redhat:enterprise_linux_for_power_big_endian",
+        "redhat:enterprise_linux_for_power_little_endian",
+        "redhat:enterprise_linux_server",
+        "redhat:enterprise_linux_workstation"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "redis.db:CVE-2022-35951",
+      "asset": "redis",
+      "component": "redis.db",
+      "cve": "CVE-2022-35951",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2022-09-26",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2022-09-26",
+      "epss": 0.02859,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "fedoraproject:fedora",
+        "redis:redis"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "redis.db:CVE-2021-32626",
+      "asset": "redis",
+      "component": "redis.db",
+      "cve": "CVE-2021-32626",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-10-13",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-10-13",
+      "epss": 0.02301,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "netapp:management_services_for_element_software",
+        "netapp:management_services_for_netapp_hci",
+        "oracle:communications_operations_monitor",
+        "redis:redis"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "redis.db:CVE-2023-28856",
+      "asset": "redis",
+      "component": "redis.db",
+      "cve": "CVE-2023-28856",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 2.83525473,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-04-28",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H",
+      "cvss_vector_date": "2023-04-28",
+      "epss": 0.00176,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "fedoraproject:fedora",
+        "redis:redis"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "postgres.db:CVE-2020-25695",
+      "asset": "postgres",
+      "component": "postgres.db",
+      "cve": "CVE-2020-25695",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.02575,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "postgresql:postgresql"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "postgres.db:CVE-2023-5869",
+      "asset": "postgres",
+      "component": "postgres.db",
+      "cve": "CVE-2023-5869",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2023-12-13",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2023-12-13",
+      "epss": 0.0145,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "postgresql:postgresql",
+        "redhat:codeready_linux_builder_eus",
+        "redhat:codeready_linux_builder_eus_for_power_little_endian_eus",
+        "redhat:codeready_linux_builder_for_arm64_eus",
+        "redhat:codeready_linux_builder_for_ibm_z_systems_eus",
+        "redhat:codeready_linux_builder_for_power_little_endian_eus",
+        "redhat:enterprise_linux",
+        "redhat:enterprise_linux_desktop",
+        "redhat:enterprise_linux_eus",
+        "redhat:enterprise_linux_for_arm_64",
+        "redhat:enterprise_linux_for_ibm_z_systems",
+        "redhat:enterprise_linux_for_ibm_z_systems_eus",
+        "redhat:enterprise_linux_for_power_big_endian",
+        "redhat:enterprise_linux_for_power_little_endian",
+        "redhat:enterprise_linux_for_power_little_endian_eus",
+        "redhat:enterprise_linux_for_scientific_computing",
+        "redhat:enterprise_linux_server",
+        "redhat:enterprise_linux_server_aus",
+        "redhat:enterprise_linux_server_tus",
+        "redhat:enterprise_linux_workstation",
+        "redhat:software_collections"
+      ],
+      "foothold": true
+    },
+    {
+      "id": "postgres.db:CVE-2021-32027",
+      "asset": "postgres",
+      "component": "postgres.db",
+      "cve": "CVE-2021-32027",
+      "av": "N",
+      "cvss": 8.8,
+      "exploitability": 2.83525473,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-06-10",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-06-10",
+      "epss": 0.00703,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "postgresql:postgresql",
+        "redhat:enterprise_linux",
+        "redhat:jboss_enterprise_application_platform",
+        "redhat:software_collections"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "auth.idp:CVE-2020-10770",
+      "asset": "auth",
+      "component": "auth.idp",
+      "cve": "CVE-2020-10770",
+      "av": "N",
+      "cvss": 5.3,
+      "exploitability": 3.887042775,
+      "impact": 1.4124,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.16303,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": true,
+      "reported_products": [
+        "redhat:keycloak"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "auth.idp:CVE-2020-27838",
+      "asset": "auth",
+      "component": "auth.idp",
+      "cve": "CVE-2020-27838",
+      "av": "N",
+      "cvss": 6.5,
+      "exploitability": 2.83525473,
+      "impact": 3.5952,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-04-14",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N",
+      "cvss_vector_date": "2021-04-14",
+      "epss": 0.11662,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "redhat:keycloak",
+        "redhat:single_sign-on"
+      ],
+      "foothold": false
+    },
+    {
+      "id": "auth.idp:CVE-2021-3711",
+      "asset": "auth",
+      "component": "auth.idp",
+      "cve": "CVE-2021-3711",
+      "av": "N",
+      "cvss": 9.8,
+      "exploitability": 3.887042775,
+      "impact": 5.87311872,
+      "scope_changed": false,
+      "propagating_malware": false,
+      "signal_date": "2024-08-08",
+      "provenance": "Dated archive; CVSS v3 NVD-first; archived CVSS vector date 2021-08-31",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_vector_date": "2021-08-31",
+      "epss": 0.06789,
+      "kev": false,
+      "active_exploitation": false,
+      "exploit_exists": false,
+      "reported_products": [
+        "debian:debian_linux",
+        "netapp:active_iq_unified_manager",
+        "netapp:clustered_data_ontap",
+        "netapp:clustered_data_ontap_antivirus_connector",
+        "netapp:e-series_santricity_os_controller",
+        "netapp:hci_management_node",
+        "netapp:manageability_software_development_kit",
+        "netapp:oncommand_insight",
+        "netapp:oncommand_workflow_automation",
+        "netapp:santricity_smi-s_provider",
+        "netapp:snapcenter",
+        "netapp:solidfire",
+        "netapp:storage_encryption",
+        "openssl:openssl",
+        "oracle:communications_cloud_native_core_security_edge_protection_proxy",
+        "oracle:communications_cloud_native_core_unified_data_repository",
+        "oracle:communications_session_border_controller",
+        "oracle:communications_unified_session_manager",
+        "oracle:enterprise_communications_broker",
+        "oracle:enterprise_session_border_controller",
+        "oracle:essbase",
+        "oracle:health_sciences_inform_publisher",
+        "oracle:jd_edwards_enterpriseone_tools",
+        "oracle:jd_edwards_world_security",
+        "oracle:mysql_connectors",
+        "oracle:mysql_enterprise_monitor",
+        "oracle:mysql_server",
+        "oracle:peoplesoft_enterprise_peopletools",
+        "oracle:zfs_storage_appliance_kit",
+        "tenable:nessus_network_monitor",
+        "tenable:tenable.sc"
+      ],
+      "foothold": true
+    }
+  ],
+  "dependencies": [
+    {
+      "dependent": "ingress.envoy",
+      "prerequisite": "ingress.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "frontend.app",
+      "prerequisite": "frontend.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "checkout.app",
+      "prerequisite": "checkout.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "recommendation.app",
+      "prerequisite": "recommendation.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "ad.app",
+      "prerequisite": "ad.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "currency.app",
+      "prerequisite": "currency.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "email.app",
+      "prerequisite": "email.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "cart.app",
+      "prerequisite": "cart.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "payment.app",
+      "prerequisite": "payment.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "shipping.app",
+      "prerequisite": "shipping.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "productcatalog.app",
+      "prerequisite": "productcatalog.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "ops_gw.sshd",
+      "prerequisite": "ops_gw.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "redis.db",
+      "prerequisite": "redis.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "postgres.db",
+      "prerequisite": "postgres.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "auth.idp",
+      "prerequisite": "auth.os",
+      "rules": [
+        "ER"
+      ],
+      "mitigation": 0.9
+    },
+    {
+      "dependent": "frontend.app",
+      "prerequisite": "checkout.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.94
+    },
+    {
+      "dependent": "frontend.app",
+      "prerequisite": "recommendation.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.88
+    },
+    {
+      "dependent": "frontend.app",
+      "prerequisite": "productcatalog.app",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "frontend.app",
+      "prerequisite": "cart.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.94
+    },
+    {
+      "dependent": "frontend.app",
+      "prerequisite": "currency.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.82
+    },
+    {
+      "dependent": "frontend.app",
+      "prerequisite": "ad.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.65
+    },
+    {
+      "dependent": "checkout.app",
+      "prerequisite": "cart.app",
+      "rules": [
+        "SR",
+        "DR"
+      ],
+      "mitigation": 0.95
+    },
+    {
+      "dependent": "checkout.app",
+      "prerequisite": "payment.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.95
+    },
+    {
+      "dependent": "checkout.app",
+      "prerequisite": "shipping.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "checkout.app",
+      "prerequisite": "productcatalog.app",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "checkout.app",
+      "prerequisite": "currency.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.82
+    },
+    {
+      "dependent": "checkout.app",
+      "prerequisite": "email.app",
+      "rules": [
+        "SR"
+      ],
+      "mitigation": 0.68
+    },
+    {
+      "dependent": "recommendation.app",
+      "prerequisite": "productcatalog.app",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "cart.app",
+      "prerequisite": "redis.db",
+      "rules": [
+        "DR",
+        "ER"
+      ],
+      "mitigation": 0.96
+    },
+    {
+      "dependent": "payment.app",
+      "prerequisite": "auth.idp",
+      "rules": [
+        "SCR",
+        "SR"
+      ],
+      "mitigation": 0.95
+    },
+    {
+      "dependent": "payment.app",
+      "prerequisite": "postgres.db",
+      "rules": [
+        "DR",
+        "ER"
+      ],
+      "mitigation": 0.95
+    },
+    {
+      "dependent": "shipping.app",
+      "prerequisite": "postgres.db",
+      "rules": [
+        "DR"
+      ],
+      "mitigation": 0.92
+    },
+    {
+      "dependent": "productcatalog.app",
+      "prerequisite": "postgres.db",
+      "rules": [
+        "DR",
+        "ER"
+      ],
+      "mitigation": 0.95
+    }
+  ],
+  "network": [
+    {
+      "source": "EXT",
+      "target": "ingress",
+      "access": 0.94,
+      "mitigation": 0.92,
+      "baseline": 0.02,
+      "forwarding": true,
+      "exposed_components": [
+        "ingress.envoy"
+      ]
+    },
+    {
+      "source": "EXT",
+      "target": "ops_gw",
+      "access": 0.88,
+      "mitigation": 0.88,
+      "baseline": 0.02,
+      "forwarding": true,
+      "exposed_components": [
+        "ops_gw.sshd"
+      ]
+    },
+    {
+      "source": "ingress",
+      "target": "frontend",
+      "access": 0.92,
+      "mitigation": 0.9,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "frontend.app"
+      ]
+    },
+    {
+      "source": "ingress",
+      "target": "ad",
+      "access": 0.9,
+      "mitigation": 0.88,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "ad.app"
+      ]
+    },
+    {
+      "source": "ingress",
+      "target": "currency",
+      "access": 0.9,
+      "mitigation": 0.88,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "currency.app"
+      ]
+    },
+    {
+      "source": "ingress",
+      "target": "recommendation",
+      "access": 0.88,
+      "mitigation": 0.88,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "recommendation.app"
+      ]
+    },
+    {
+      "source": "frontend",
+      "target": "checkout",
+      "access": 0.86,
+      "mitigation": 0.86,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "checkout.app"
+      ]
+    },
+    {
+      "source": "frontend",
+      "target": "cart",
+      "access": 0.85,
+      "mitigation": 0.85,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "cart.app"
+      ]
+    },
+    {
+      "source": "checkout",
+      "target": "payment",
+      "access": 0.85,
+      "mitigation": 0.85,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "payment.app"
+      ]
+    },
+    {
+      "source": "checkout",
+      "target": "shipping",
+      "access": 0.84,
+      "mitigation": 0.84,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "shipping.app"
+      ]
+    },
+    {
+      "source": "checkout",
+      "target": "email",
+      "access": 0.82,
+      "mitigation": 0.82,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "email.app"
+      ]
+    },
+    {
+      "source": "frontend",
+      "target": "productcatalog",
+      "access": 0.84,
+      "mitigation": 0.84,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "productcatalog.app"
+      ]
+    },
+    {
+      "source": "ops_gw",
+      "target": "redis",
+      "access": 0.9,
+      "mitigation": 0.88,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "redis.db"
+      ]
+    },
+    {
+      "source": "ops_gw",
+      "target": "postgres",
+      "access": 0.9,
+      "mitigation": 0.88,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "postgres.db"
+      ]
+    },
+    {
+      "source": "ops_gw",
+      "target": "auth",
+      "access": 0.9,
+      "mitigation": 0.88,
+      "baseline": 0.02,
+      "forwarding": false,
+      "exposed_components": [
+        "auth.idp"
+      ]
+    }
+  ],
+  "external_entries": [
+    "ingress",
+    "ops_gw"
+  ]
+}
