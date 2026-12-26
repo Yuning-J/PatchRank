@@ -456,8 +456,8 @@ def _aurc(curve_rows, root):
 
     fig = _new_figure(AURC_HEIGHT)
     # The right margin leaves room for the last column title, which is wider than its panel.
-    grid_left, grid_bottom, panel_width, panel_height = 36.0, 25.0, 66.0, 54.0
-    column_gap, row_gap = 30.0, 9.0
+    grid_left, grid_bottom, panel_width, panel_height = 35.0, 25.0, 64.5, 54.0
+    column_gap, row_gap = 29.0, 9.0
     for column, (scenario, column_title) in enumerate(zip(scenarios, column_titles, strict=True)):
         for row_index, (endpoint, axis_label) in enumerate(endpoints):
             is_bottom_row = row_index == len(endpoints) - 1
@@ -490,8 +490,8 @@ def _aurc(curve_rows, root):
     handles = []
     for policy, style in POLICY_STYLES.items():
         handles.append(_curve_handle(policy, style))
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(.5, 1.0), ncol=len(handles),
-               frameon=False, handlelength=2.3, handletextpad=.5, columnspacing=1.15,
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(.5, .988), ncol=len(handles),
+               frameon=False, handlelength=2.05, handletextpad=.45, columnspacing=.95,
                borderaxespad=.15)
     _save(fig, root, "fig_aurc_curves", "Critical compromise and interruption across patch budgets")
 
@@ -688,8 +688,8 @@ def _sensitivity(sensitivity_rows, root):
 
     fig = _new_figure(SENSITIVITY_HEIGHT)
     columns = 3
-    grid_left, grid_bottom, panel_width, panel_height = 40.0, 15.0, 137.0, 36.0
-    column_gap, row_gap = 10.0, 26.0
+    grid_left, grid_bottom, panel_width, panel_height = 40.0, 14.5, 137.0, 35.0
+    column_gap, row_gap = 10.0, 24.5
     for panel_index, (parameter, title, default_value) in enumerate(SENSITIVITY_PANELS):
         column = panel_index % columns
         is_top_row = panel_index < columns
@@ -734,7 +734,7 @@ def _sensitivity(sensitivity_rows, root):
             kendall_ax.set_ylabel(r"Kendall's $\tau$", color=BLUE, labelpad=2)
         if is_last_column:
             loss_ax.set_ylabel("Loss AURC", color=VERMILION, labelpad=3)
-        kendall_ax.set_title(title, loc="left", fontsize=PANEL_TITLE_SIZE, weight="bold", pad=3.5)
+        kendall_ax.set_title(title, loc="left", fontsize=PANEL_TITLE_SIZE, weight="bold", pad=3.0)
 
     handles = [
         Line2D([0], [0], color=BLUE, marker="o", markersize=3.2, linewidth=1.2,
@@ -743,7 +743,7 @@ def _sensitivity(sensitivity_rows, root):
                label="Business loss AURC (right axis)"),
         Line2D([0], [0], color=SILVER, linewidth=.9, linestyle=DOTTED, label="Default setting"),
     ]
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(.5, 1.0), ncol=len(handles),
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(.5, .978), ncol=len(handles),
                frameon=False, handlelength=2.3, columnspacing=1.8, borderaxespad=.15)
     _save(fig, root, "fig_sensitivity", "Parameter sensitivity of rankings and simulated risk")
 
@@ -828,7 +828,7 @@ def _side_legend(ax, handles, title, top):
         labels.append(handle.get_label())
     ax.add_artist(Legend(ax, handles, labels, title=title, loc="upper left",
                          bbox_to_anchor=(1.035, top), frameon=False, alignment="left",
-                         borderaxespad=0, labelspacing=.32, handlelength=2.1, handletextpad=.5,
+                         borderaxespad=0, labelspacing=.32, handlelength=1.75, handletextpad=.5,
                          title_fontproperties={"weight": "bold", "size": TICK_LABEL_SIZE}))
 
 
@@ -848,7 +848,7 @@ def _draw_threat_regime(ax, regime_rows):
     foothold_rates = (0.0, 0.25, 0.5, 0.75)
     graph_series = (("VulRG-Seq (EPSS)", 0.25, TEAL, "o", "-", r"$\lambda = 0.25$"),
                     ("VulRG-Seq (EPSS)", 0.5, BLUE, "s", "-", r"$\lambda = 0.50$"),
-                    ("VulRG-Seq (EPSS)", 1.0, VERMILION, "^", DASHED, r"Attack-only ($\lambda = 1$)"))
+                    ("VulRG-Seq (EPSS)", 1.0, VERMILION, "^", DASHED, r"Attack-only ($\lambda\!=\!1$)"))
     baseline_series = ((TOPOLOGY, None, PURPLE, "D", DASH_DOT, TOPOLOGY),
                        ("EPSS", None, SLATE, "v", DOTTED, "EPSS (prior only)"))
     legend_groups = (("VulRG-Seq (EPSS)", graph_series, 1.03), ("Baselines", baseline_series, .47))
@@ -915,13 +915,13 @@ def _draw_noise_robustness(ax, noise_rows):
 def _regime_and_noise(regime_rows, noise_rows, root):
     fig = _new_figure(REGIME_NOISE_HEIGHT)
     regime_ax = _add_axes(fig, 40.0, 28.0, 114.0, 90.0)
-    noise_ax = _add_axes(fig, 292.0, 28.0, 114.0, 90.0)
+    noise_ax = _add_axes(fig, 286.0, 28.0, 112.0, 90.0)
     _style_axes(regime_ax)
     _style_axes(noise_ax)
     _draw_threat_regime(regime_ax, regime_rows)
     _draw_noise_robustness(noise_ax, noise_rows)
     _panel_title(fig, regime_ax, "(a) Assumed-breach alignment (ES)", 3.0)
-    _panel_title(fig, noise_ax, "(b) Link and foothold errors (Enterprise-120)", 254.0)
+    _panel_title(fig, noise_ax, "(b) Link and foothold errors (Enterprise-120)", 248.0)
     _save(fig, root, "fig_regime_noise", "Threat-regime alignment and inventory noise robustness")
 
 
@@ -929,18 +929,18 @@ def _regime_and_noise(regime_rows, noise_rows, root):
 
 def _e7_architecture(arch_rows, fanout_rows, contrasts, root, depth_rows=None):
     fig = _new_figure(E7_HEIGHT)
-    design = _add_axes(fig, 25, 60, 116, 67)
-    horizon = _add_axes(fig, 172, 60, 87, 67)
-    budget = _add_axes(fig, 284, 60, 102, 67)
-    sweep = _add_axes(fig, 410, 60, 99, 67)
+    design = _add_axes(fig, 25, 60, 114, 67)
+    horizon = _add_axes(fig, 169, 60, 86, 67)
+    budget = _add_axes(fig, 280, 60, 100, 67)
+    sweep = _add_axes(fig, 404, 60, 97, 67)
     for ax, title, subtitle, left in (
             (design, "(a) Matched 24-consumer designs", "Loss AURC · Pure-EPSS", 2),
             (horizon, "(b) Horizon step-down", "Loss AURC · uniform weights", 148),
-            (budget, "(c) Budget-conditioned depth gain", "Full − 1-Hop residual (pp)", 255),
-            (sweep, "(d) Fan-out & RCE piggybacking", "Full − No-DepGraph AURC (pp)", 392)):
+            (budget, "(c) Budget-conditioned gain", "Full − 1-Hop residual (pp)", 256),
+            (sweep, "(d) Fan-out & RCE piggybacking", "Full − No-DepGraph AURC (pp)", 382)):
         _style_axes(ax)
-        fig.text(left / FIGURE_WIDTH_POINTS, .99, title, fontsize=6.8, weight="bold", va="top")
-        fig.text(left / FIGURE_WIDTH_POINTS, .925, subtitle, fontsize=6.8, color=SLATE, va="top")
+        fig.text(left / FIGURE_WIDTH_POINTS, .985, title, fontsize=6.8, weight="bold", va="top")
+        fig.text(left / FIGURE_WIDTH_POINTS, .920, subtitle, fontsize=6.8, color=SLATE, va="top")
         ax.tick_params(labelsize=6.8, pad=1.6)
 
     def estimates(records, scale=1):
@@ -1004,9 +1004,9 @@ def _e7_architecture(arch_rows, fanout_rows, contrasts, root, depth_rows=None):
         budget.set_xticks([10], minor=True)
         budget.set_xlabel("Patch budget (%)", fontsize=7, labelpad=1)
         budget.set_yticks([-16, -12, -8, -4, 0])
-        legend(horizon, 205, 1)
-        legend(budget, 329, 1)
-        fig.text(329 / FIGURE_WIDTH_POINTS, .16, "Pure-EPSS", fontsize=7, ha="center")
+        legend(horizon, 203, 1)
+        legend(budget, 326, 1)
+        fig.text(326 / FIGURE_WIDTH_POINTS, .16, "Pure-EPSS", fontsize=7, ha="center")
     else:
         for ax in (horizon, budget):
             ax.set_axis_off()
@@ -1022,10 +1022,11 @@ def _e7_architecture(arch_rows, fanout_rows, contrasts, root, depth_rows=None):
         band(sweep, x, paired, color, marker, prior, style)
     for name, label, marker in (("shared_spof", "Bundle mixed", "D"), ("shared_spof_dos", "Bundle DoS-only", "s")):
         sweep.plot(8, 100 * pairs[name]["mean"], marker=marker, ms=4, mec=INK, mfc="white", ls="none", label=label)
-    sweep.set_xticks(x)
+    sweep.set_xticks([0, 2, 4, 8, 11])
+    sweep.set_xticks([1], minor=True)
     sweep.set_yticks([-8, -6, -4, -2, 0])
     sweep.set_xlabel("Consumer pods F", fontsize=7, labelpad=1)
-    legend(sweep, 454, 1)
+    legend(sweep, 450, 1)
     _save(fig, root, "fig_e7_architecture", "Service sharing, dependency depth, budgets and upgrades")
 
 
