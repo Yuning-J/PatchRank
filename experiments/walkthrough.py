@@ -1,9 +1,11 @@
 """Auditable multi-level ledgers and factorial topology contrasts."""
 from dataclasses import asdict
-from itertools import pairwise
+from itertools import combinations
 import math
 
-from vulrg.optimizer import IncrementalEvaluator, actions_for
+from experiments.simulation import Simulator
+from vulrg import RiskModel, load_named_scenario
+from vulrg.optimizer import IncrementalEvaluator, actions_for, sequential_extend
 
 
 def _ranking(values):
@@ -59,6 +61,63 @@ def walkthrough(model):
                 level_rankings={key: _ranking(levels[key]) for key in ("component", "asset", "host")},
                 system=levels["system"], instance_ranking=rankings["instance"],
                 bundle_ranking=rankings["bundle"], explanation_cards=cards)
+
+
+def es_pair_audit(model=None, *, trials=5000, seed=50231, tol=1e-12):
+    """Compare all two-patch reductions and simulate the budget choices on common trials.
+
+    Portfolios are reported in single-action rank order. Compromise is a fraction
+    and business loss is the mean offline business weight.
+    """
+    if model is None:
+        model = RiskModel(load_named_scenario("ES"))
+    actions = actions_for(model.scenario, "instance")
+    if len(actions) < 2 or trials < 1 or not math.isfinite(tol) or tol < 0:
+        raise ValueError("Expected at least two actions, positive trials and a finite nonnegative tolerance")
+    evaluator = IncrementalEvaluator(model)
+    gains = {a.id: evaluator.marginal(a.instances).total for a in actions}
+    ranked = sorted(actions, key=lambda a: (-gains[a.id], a.id))
+    ranks = {a.id: i for i, a in enumerate(ranked, 1)}
+
+    additive = superadditive = subadditive = 0
+    best_joint = runner_up = -math.inf
+    for a1, a2 in combinations(ranked, 2):
+        joint = evaluator.marginal(a1.instances | a2.instances).total
+        singles = gains[a1.id] + gains[a2.id]
+        interaction = joint - singles
+        if abs(interaction) <= tol:
+            additive += 1
+        elif interaction > tol:
+            superadditive += 1
+        else:
+            subadditive += 1
+        if joint > best_joint:
+            runner_up, best_joint = best_joint, joint
+            best_pair = dict(actions=[a1.id, a2.id], ranks=[ranks[a1.id], ranks[a2.id]],
+                             joint=joint, sum_of_singles=singles, interaction=interaction)
+        else:
+            runner_up = max(runner_up, joint)
+
+    ev_roll = IncrementalEvaluator(model)
+    p1 = sequential_extend(ev_roll, actions, 1)
+    p12 = sequential_extend(ev_roll, actions, 2, p1)
+    direct = sequential_extend(IncrementalEvaluator(model), actions, 2)
+    simulator = Simulator(model.scenario, seed, trials)
+
+    def portfolio(selected):
+        ids = sorted((a.id for a in selected), key=ranks.get)
+        patches = frozenset().union(*(a.instances for a in selected))
+        comp, loss = simulator.outcome(patches).mean(axis=1, dtype=float)
+        return dict(actions=ids, ranks=[ranks[key] for key in ids],
+                    joint=evaluator.marginal(patches).total,
+                    critical_compromise=float(comp), business_loss=float(loss))
+
+    return dict(scenario=model.scenario.id, trials=trials, seed=seed, tol=tol,
+                action_count=len(actions), total_pairs=additive + superadditive + subadditive,
+                additive_pairs=additive, superadditive_pairs=superadditive, subadditive_pairs=subadditive,
+                best_pair=best_pair, unique_optimum=best_joint - runner_up > tol,
+                unpatched=portfolio(()), top2=portfolio(ranked[:2]),
+                rolling_b1_b2=portfolio(p12), direct_b2=portfolio(direct))
 
 
 def np_factorial(walkthroughs):

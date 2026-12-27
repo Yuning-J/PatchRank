@@ -15,7 +15,7 @@ from experiments.policies import POLICIES, _ep_ss_topology, order_for
 from experiments.simulation import Simulator
 from experiments.statistics import (TrialBootstrap, cluster_draws, cluster_mean, curve_record,
                                     paired_difference)
-from experiments.walkthrough import np_factorial, walkthrough
+from experiments.walkthrough import es_pair_audit, np_factorial, walkthrough
 from vulrg import RiskModel, actions_for, load_scenario
 from vulrg.scenario import is_pure_dos_vector, scenario_from_dict
 
@@ -83,6 +83,33 @@ class ExperimentTests(unittest.TestCase):
         for _, _, config in settings:
             for simplex in (config.el_weights, config.propagation_weights, config.criticality_weights):
                 self.assertAlmostEqual(sum(simplex), 1.)
+
+    def test_es_pair_audit_exhaustive_and_rolling(self):
+        audit = es_pair_audit(trials=512)
+        self.assertEqual(json.loads(json.dumps(audit, allow_nan=False)), audit)
+        self.assertEqual(audit["action_count"], 55)
+        counts = (audit["additive_pairs"], audit["superadditive_pairs"], audit["subadditive_pairs"])
+        self.assertEqual(counts, (1469, 6, 10))
+        self.assertEqual(sum(counts), audit["total_pairs"])
+        self.assertEqual(audit["total_pairs"], 1485)
+
+        best, top2 = audit["best_pair"], audit["top2"]
+        self.assertTrue(audit["unique_optimum"])
+        self.assertEqual(best["actions"], ["web.tomcat:CVE-2020-1938", "web.http:CVE-2021-41773"])
+        self.assertEqual(best["ranks"], [18, 31])
+        self.assertAlmostEqual(best["sum_of_singles"], 0.19107977232045772, places=12)
+        self.assertAlmostEqual(best["joint"], 3.7310739611230184, places=12)
+        self.assertAlmostEqual(best["interaction"], best["joint"] - best["sum_of_singles"])
+        self.assertAlmostEqual(top2["joint"], 1.1140635988645657, places=12)
+        self.assertGreater(best["joint"], top2["joint"])
+        self.assertEqual(top2["ranks"], [1, 2])
+        self.assertEqual(audit["rolling_b1_b2"], top2)
+        direct = audit["direct_b2"]
+        for key in ("actions", "ranks", "joint"):
+            self.assertEqual(direct[key], best[key])
+        for endpoint in ("critical_compromise", "business_loss"):
+            self.assertLess(direct[endpoint], top2[endpoint])
+            self.assertLess(top2[endpoint], audit["unpatched"][endpoint])
 
     def test_factorial_effects_close_on_aligned_scale(self):
         variants = ("NP-1", "NP-1a", "NP-1b", "NP-2")
