@@ -1,5 +1,7 @@
 """E8. Out-of-sample topology, outcome sensitivity and incomplete provider records."""
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+import multiprocessing as mp
 
 import numpy as np
 
@@ -10,8 +12,9 @@ from experiments.architecture import (CALIBRATED, DEPTH_SETTINGS, DIRECT_1HOP, F
 from experiments.evaluation import _curve, _portfolios, _scalar_rows, budgets_for, matched_model
 from experiments.simulation import Simulator
 from experiments.statistics import BOOTSTRAP_SEED, FRACTIONS, TrialBootstrap, paired_difference
-from vulrg import Config, actions_for, exact_oracle_portfolios, horizon_decomposition, load_named_scenario
+from vulrg import Config, RiskModel, actions_for, exact_oracle_portfolios, horizon_decomposition, load_named_scenario
 from vulrg.optimizer import IncrementalEvaluator, sequential_extend
+from vulrg.priors import PRIORS as ALL_PRIORS
 from vulrg.scenario import scenario_from_dict
 
 PRIORS = ("Pure-EPSS", "VulRG-EL")
@@ -92,7 +95,7 @@ def _checkpoint_rows(scenario, simulator, bootstrap, draws, prior, mode):
         independent = [
             sequential_extend(IncrementalEvaluator(matched_model(scenario, prior, SETTINGS[policy])), actions, b)
             for b in ball]
-        return {
+        return independent, {
             "nested_7_quad_7": _curve(simulator, p7, bootstrap, f7),
             # Subsample the same schedule to change only the integration grid.
             "nested_11_quad_7": _curve(simulator, [p11[i] for i in idx7], bootstrap, f7),
@@ -101,7 +104,8 @@ def _checkpoint_rows(scenario, simulator, bootstrap, draws, prior, mode):
             "independent_all_quad_all": _curve(simulator, independent, bootstrap, fall),
         }
 
-    full, nodep = curves(FULL), curves(NO_DEP)
+    independent, full = curves(FULL)
+    _, nodep = curves(NO_DEP)
     for protocol, left in full.items():
         right = nodep[protocol]
         info = dict(experiment="boutique_checkpoint_sensitivity", scenario="Boutique", prior=prior,
@@ -117,8 +121,13 @@ def _checkpoint_rows(scenario, simulator, bootstrap, draws, prior, mode):
                 row.update(differing_budgets=len(changed), first_diff_budget=int(changed[0]) if len(changed) else None)
             yield row
         if protocol == "independent_all_quad_all":
-            oracle = _curve(simulator, _plan(scenario, prior, ORACLE, actions, ball), bootstrap, fall)
-            labels = dict(info, comparator=ORACLE, statistic="ind_minus_oracle")
+            oracle_plans = _plan(scenario, prior, ORACLE, actions, ball)
+            exact_set_matches = sum(
+                tuple(sorted(a.id for a in ind_p)) == tuple(sorted(a.id for a in ora_p))
+                for ind_p, ora_p in zip(independent, oracle_plans, strict=True))
+            oracle = _curve(simulator, oracle_plans, bootstrap, fall)
+            labels = dict(info, comparator=ORACLE, statistic="ind_minus_oracle",
+                          exact_action_set_matches=exact_set_matches, integer_budgets=len(ball))
             yield from _scalar_rows([paired_difference(left, oracle, "aurc")], draws, "aurc", labels)
 
 
@@ -131,6 +140,79 @@ def evaluate_checkpoint_sensitivity(trials=5000, draws=1000, *, quick=False):
     bootstrap = TrialBootstrap(trials, draws, BOOTSTRAP_SEED + BOUTIQUE_SEED)
     return [row for prior in PRIORS for mode in ("instance", "bundle")
             for row in _checkpoint_rows(scenario, simulator, bootstrap, draws, prior, mode)]
+
+
+def _enterprise_grid_seed(args):
+    """Share the graph, simulator stream and trial resamples across all schedules."""
+    seed, trials, draws = args
+    scenario = scenario_from_dict(generate(120, seed))
+    trial_seed = 50231 + seed
+    simulator = Simulator(scenario, trial_seed, trials)
+    bootstrap = TrialBootstrap(trials, draws, BOOTSTRAP_SEED + trial_seed)
+    actions = actions_for(scenario, "instance")
+    f7 = np.asarray(FRACTIONS, dtype=float)
+    f11 = np.linspace(0., 1., 11)
+    f21 = np.linspace(0., 1., 21)
+    f8 = np.asarray((0., .05, .10, .20, .40, .60, .80, 1.), dtype=float)
+    idx8 = (0, 1, 2, 4, 8, 12, 16, 20)
+    records = {}
+    for prior in ALL_PRIORS:
+        model = RiskModel(scenario, Config(prior=prior))
+        for protocol, fr in (("nested_7", f7), ("nested_11", f11), ("nested_21", f21)):
+            budgets = budgets_for(actions, fr)
+            c_prior = _curve(simulator, _portfolios("Prior-Only", model, actions, budgets), bootstrap, fr)
+            p_static = _portfolios("VulRG-Static", model, actions, budgets)
+            c_static = _curve(simulator, p_static, bootstrap, fr)
+            p_seq = _portfolios("VulRG-Seq", model, actions, budgets)
+            c_seq = _curve(simulator, p_seq, bootstrap, fr)
+            records[prior, protocol, "prior_minus_seq", len(fr)] = paired_difference(c_prior, c_seq, "aurc")
+            records[prior, protocol, "static_minus_seq", len(fr)] = paired_difference(c_static, c_seq, "aurc")
+            if protocol != "nested_21":
+                continue
+            # Subsample the 21-point schedules on the 7-point grid plus 5%.
+            cs8 = _curve(simulator, [p_static[i] for i in idx8], bootstrap, f8)
+            cq8 = _curve(simulator, [p_seq[i] for i in idx8], bootstrap, f8)
+            records[prior, "fixed21_quad7_plus5", "static_minus_seq", len(f8)] = paired_difference(
+                cs8, cq8, "aurc")
+            diff = paired_difference(c_static, c_seq, "normalized")
+            records[prior, "slice_5pct", "static_minus_seq_res5", 1] = dict(
+                normalized=diff["normalized"][1], normalized_draws=diff["normalized_draws"][1],
+                static_res5=c_static["normalized"][1], seq_res5=c_seq["normalized"][1])
+    return records
+
+
+def evaluate_enterprise_grid_sensitivity(trials=5000, seeds=20, draws=1000, *, quick=False, workers=1):
+    """Compare rolling schedules, fixed-plan integration and the first 5% checkpoint."""
+    if quick:
+        trials, seeds, draws = 512, 2, 200
+    jobs = [(seed, trials, draws) for seed in range(13100, 13100 + seeds)]
+    if workers == 1:
+        systems = list(map(_enterprise_grid_seed, jobs))
+    else:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as pool:
+            systems = list(pool.map(_enterprise_grid_seed, jobs))
+
+    grouped = {}
+    for key in systems[0]:
+        prior, protocol, statistic, checkpoints = key
+        records = [system[key] for system in systems]
+        info = dict(experiment="enterprise_grid_sensitivity", scenario="Enterprise-120", mode="instance",
+                    prior=prior, protocol=protocol, statistic=statistic, systems=seeds, checkpoints=checkpoints)
+        metric = "normalized" if protocol == "slice_5pct" else "aurc"
+        rows = _scalar_rows(records, draws, metric, info)
+        if protocol == "slice_5pct":
+            for i, row in enumerate(rows):
+                row.update(budget_fraction=.05, static_res5=float(np.mean([r["static_res5"][i] for r in records])),
+                           seq_res5=float(np.mean([r["seq_res5"][i] for r in records])))
+        grouped[prior, protocol, statistic] = rows
+
+    # Keep seven reported contrasts per prior, retaining the extra 11-point
+    # static comparison alongside the corresponding Prior-Only estimates.
+    for prior in ALL_PRIORS:
+        static = grouped.pop((prior, "nested_11", "static_minus_seq"))
+        for row, extra in zip(grouped[prior, "nested_11", "prior_minus_seq"], static, strict=True):
+            row.update({f"static_minus_seq_{k}": extra[k] for k in ("mean", "lower_95", "upper_95", "valid_draws")})
+    return [row for rows in grouped.values() for row in rows]
 
 
 def _omissions(scenario, base, seed):

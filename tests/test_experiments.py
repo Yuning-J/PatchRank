@@ -663,6 +663,29 @@ class ExternalValidityTests(unittest.TestCase):
                     self.assertEqual(oracle["protocol"], "independent_all_quad_all")
                     self.assertEqual(oracle["comparator"], architecture.ORACLE)
                     self.assertEqual(oracle["mean"], 0.)
+                    self.assertEqual(oracle["exact_action_set_matches"], count)
+                    self.assertEqual(oracle["integer_budgets"], count)
+        json.dumps(rows, allow_nan=False)
+
+    def test_enterprise_grid_sensitivity_smoke(self):
+        from experiments import external_validity as e8
+        rows = e8.evaluate_enterprise_grid_sensitivity(quick=True)
+        self.assertEqual(len(rows), 56)
+        self.assertEqual({r["systems"] for r in rows}, {2})
+        self.assertEqual({r["valid_draws"] for r in rows}, {200})
+        self.assertEqual({r["prior"] for r in rows}, set(e8.ALL_PRIORS))
+        counts = {"nested_7": 7, "nested_11": 11, "nested_21": 21, "fixed21_quad7_plus5": 8, "slice_5pct": 1}
+        self.assertEqual({r["protocol"] for r in rows}, set(counts))
+        for r in rows:
+            self.assertEqual(r["checkpoints"], counts[r["protocol"]])
+            for key in ("mean", "lower_95", "upper_95"):
+                self.assertTrue(np.isfinite(r[key]))
+                if r["protocol"] == "nested_11":
+                    self.assertTrue(np.isfinite(r["static_minus_seq_" + key]))
+            if r["protocol"] == "slice_5pct":
+                self.assertEqual(r["budget_fraction"], .05)
+                self.assertTrue(0 <= r["seq_res5"] <= 1)
+                self.assertAlmostEqual(r["mean"], r["static_res5"] - r["seq_res5"])
         json.dumps(rows, allow_nan=False)
 
     def test_external_validity_smoke(self):

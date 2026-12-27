@@ -130,6 +130,8 @@ def benchmark(directory, workers, quick):
     summary["e6_noise"] = noise.aggregate([r["noise"] for r in records if "noise" in r], draws)
     summary["e8_external_validity"] = external_validity.evaluate(quick=quick)
     summary["e8_checkpoint_sensitivity"] = external_validity.evaluate_checkpoint_sensitivity(quick=quick)
+    summary["e8_enterprise_grid_sensitivity"] = external_validity.evaluate_enterprise_grid_sensitivity(
+        quick=quick, workers=workers)
     for name, rows in summary.items():
         table(directory, name, rows)
     tables = {}
@@ -211,6 +213,8 @@ def main():
         table(results, "e8_external_validity", external_validity.evaluate(quick=args.quick))
         table(results, "e8_checkpoint_sensitivity",
               external_validity.evaluate_checkpoint_sensitivity(quick=args.quick))
+        table(results, "e8_enterprise_grid_sensitivity",
+              external_validity.evaluate_enterprise_grid_sensitivity(quick=args.quick, workers=args.workers))
         if (results / "e7_architecture.json").exists() and (results / "e5_scalability.json").exists():
             from experiments.report import write_report
             write_report(results)
