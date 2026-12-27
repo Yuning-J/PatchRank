@@ -204,6 +204,14 @@ class PublicApiTests(unittest.TestCase):
         self.assertEqual(plan["budget_cap"], round(plan["total_inventory_cost"] * .25))
         self.assertIn("oracle", plan)
         self.assertEqual(cli("plan", "--scenario", "OpenPLC", "--budget", "1")["budget_cap"], 1)
+        from vulrg import Config
+        locked = Config(prior="Pure-EPSS", phi_mode="connected",
+                        uniform_centrality=True, criticality_weights=(0.0, 1.0))
+        api_plan = plan_portfolio("Boutique", mode="bundle", budget=0.25, config=locked, include_oracle=True)
+        self.assertEqual(api_plan["prior"], "Pure-EPSS")
+        cli_plan = cli("plan", "--scenario", "Boutique", "--mode", "bundle", "--prior", "Pure-EPSS",
+                       "--phi-mode", "connected", "--business-only", "--budget-fraction", "0.25", "--oracle")
+        self.assertEqual(cli_plan, api_plan)
 
 
 if __name__ == "__main__":

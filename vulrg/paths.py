@@ -35,6 +35,9 @@ def yen(adjacency, weight, source, target, k):
     while len(selected) < k:
         _, previous = selected[-1]
         for index in range(len(previous) - 1):
+            # The accepted successor is excluded. A sole arc leaves no spur.
+            if len(adjacency[previous[index]]) == 1:
+                continue
             prefix = previous[:index + 1]
             exclusions = {(path[index], path[index + 1]) for _, path in selected
                           if len(path) > index + 1 and path[:index + 1] == prefix}

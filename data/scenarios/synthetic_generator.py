@@ -24,11 +24,13 @@ def _annotate(signal, dos=False):
     return signal
 
 
-def generate(size, seed, kind="enterprise", dense_mesh=False, architecture="isolated", shared_fanout=8):
+def generate(size, seed, kind="enterprise", dense_mesh=False, architecture="isolated", shared_fanout=8,
+             *, allow_large: bool = False):
     if architecture not in ARCHITECTURES or type(shared_fanout) is not int or shared_fanout < 0:
         raise ValueError("Invalid architecture or fan-out")
-    if not 10 <= size <= 2000 or kind not in ("enterprise", "ics"):
-        raise ValueError("Choose 10–2,000 assets and enterprise or ics")
+    limit = 10000 if allow_large else 2000
+    if not 10 <= size <= limit or kind not in ("enterprise", "ics"):
+        raise ValueError(f"Choose 10 to {limit} assets and enterprise or ics")
     rng = random.Random(seed)
     annotation_rng = random.Random(seed + 900_006)
     raw = dict(id=f"{kind}-{size}-{seed}", snapshot_date=STAMP, hosts=[], assets=[],

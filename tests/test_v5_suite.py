@@ -1,0 +1,318 @@
+"""Independent checks for the fixed-grid empirical audit."""
+from dataclasses import replace
+from itertools import pairwise
+import math
+import unittest
+from unittest.mock import patch
+
+import networkx as nx
+import numpy as np
+from scipy.stats import kendalltau
+
+from data.scenarios.synthetic_generator import generate
+from experiments.homer_mulval import HomerEvaluator, homer_hardening_schedules, _Union
+from experiments.simulation import Simulator
+from experiments.v5_outcomes import (RealizedOutcomeSimulator, cohorts, packed_means, realized_inventory,
+                                     stress_inventory, with_isolates)
+from experiments.v5_planner import Planner, reachability, reachability_schedule
+from experiments.v5_statistics import holm, paired, summarize
+from experiments.v5_suite import CONFIG, GRID, LEGACY, factorial, fixed_portfolios, settings
+from vulrg import Config, IncrementalEvaluator, RiskModel, actions_for, load_named_scenario
+from vulrg.optimizer import _cost, exact_oracle_portfolios, oracle_portfolios, sequential_extend
+from vulrg.scenario import (EXT, Asset, Component, Dependency, Link, Scenario,
+                            can_gain_foothold, scenario_from_dict)
+
+
+def brute_force(s, target, patched):
+    graph = nx.DiGraph((e.source, e.target) for e in s.links)
+    paths = [list(pairwise(p)) for p in nx.all_simple_paths(graph, EXT, target)]
+    edges = sorted({e for path in paths for e in path})
+    chances = []
+    for u, v in edges:
+        e = next(e for e in s.links if (e.source, e.target) == (u, v))
+        chance = e.access * e.mitigation
+        if not e.forwarding or v == target:
+            survival = math.prod(1-(finding.epss or 0.) for finding in s.vulnerabilities.values()
+                                 if finding.id not in patched and e.exposes(finding) and can_gain_foothold(finding))
+            chance *= 1-(1-e.baseline)*survival
+        chances.append(chance)
+    total = 0.
+    for mask in range(1 << len(edges)):
+        live = {e for i, e in enumerate(edges) if mask & (1 << i)}
+        if any(live.issuperset(p) for p in paths):
+            total += math.prod(q if e in live else 1-q for e, q in zip(edges, chances))
+    return total
+
+
+class HomerTests(unittest.TestCase):
+    def test_cycles_and_diamonds(self):
+        for name in ("ES", "NP-1"):
+            s = load_named_scenario(name)
+            evaluator = HomerEvaluator(s)
+            portfolios = [frozenset(), frozenset(list(s.vulnerabilities)[::2]), frozenset(s.vulnerabilities)]
+            batch = evaluator.evaluate_many(portfolios)
+            for i, portfolio in enumerate(portfolios):
+                self.assertAlmostEqual(batch[i, 0], evaluator.critical_compromise(portfolio), places=13)
+                for target, p in evaluator.compromise_probs(portfolio).items():
+                    route = evaluator.routes[target]
+                    self.assertEqual(route.truth.dtype, np.bool_)
+                    self.assertEqual(len(route.truth), 1 << len(route.edges))
+                    self.assertAlmostEqual(p, brute_force(s, target, portfolio), places=12)
+            self.assertTrue((np.diff(batch, axis=0) <= 1e-12).all())
+            self.assertEqual(batch[-1, 1], 0)
+
+    def test_forwarding(self):
+        s = load_named_scenario("ES")
+        patched = set(s.vulnerabilities)
+        a = HomerEvaluator(s).compromise_probs(patched)
+        b = HomerEvaluator(s, respect_forwarding=False).compromise_probs(patched)
+        self.assertEqual(a["fw_ext"], b["fw_ext"])
+        self.assertGreater(a["web"], b["web"])
+        self.assertAlmostEqual(a["web"], .94*.95*.95*.9*.04)
+
+    def test_fallback_common_draws(self):
+        path = tuple(range(16))
+        a, b = (_Union([path], 431) for _ in range(2))
+        self.assertIsNone(a.truth)
+        self.assertEqual(a.value((.95,)*16), b.value((.95,)*16))
+        self.assertGreaterEqual(a.value((.95,)*16), a.value((.9,)*16))
+        self.assertEqual(a.value((1.,)*16), 1.)
+
+    def test_hardening_uses_no_dependencies(self):
+        s = load_named_scenario("NP-1")
+        a = actions_for(s)
+        budgets = [0, 1, 2, 5, len(a)]
+        plans = homer_hardening_schedules(s, a, budgets)
+        self.assertEqual(plans, homer_hardening_schedules(replace(s, dependencies=()), a, budgets))
+        for b, p in zip(budgets, plans):
+            self.assertEqual(_cost(p), b)
+        self.assertTrue(all(set(x) <= set(y) for x, y in pairwise(plans)))
+
+    def test_replica_group_requires_both_prerequisites(self):
+        source = next(iter(load_named_scenario("ES").vulnerabilities.values()))
+        assets = {k: Asset(k, k, k, 6, "Internal") for k in "abc"}
+        components = {k: Component(k, k, k, "1", 1, 0.) for k in assets}
+        findings = {k: replace(source, asset=k, id=k, component=k, av="N", foothold=True,
+                               epss=1., impact=6., cvss_vector=None) for k in "ab"}
+        dependencies = tuple(Dependency("c", k, ("DR",), 1., "replicas") for k in "ab")
+        links = tuple(Link(EXT, k, 1., 1., .05) for k in "ab")
+        s = Scenario("replicas", "2024-01-01", tuple(assets), assets, components,
+                     findings, dependencies, links, "two providers")
+        h = HomerEvaluator(s)
+        self.assertEqual(h.business_loss(), 6 * (2 + .5**2))
+        self.assertEqual(h.business_loss({"a"}), 6.)
+        ordinary = tuple(replace(d, redundancy_group=None) for d in dependencies)
+        self.assertEqual(HomerEvaluator(replace(s, dependencies=ordinary)).business_loss(), 6 * (2 + .75))
+
+
+class RealizedTests(unittest.TestCase):
+    def test_cve_coupling_and_sealed_inputs(self):
+        s, labels = realized_inventory(13100, "2024")
+        source = {v["cve"]: v for v in cohorts()["snapshot_cohorts"]["2024"]}
+        sim = RealizedOutcomeSimulator(s, labels, 504, trials=256, p_bg=.3)
+        counted = set()
+        for v, draws in zip(sim.vulns, sim.vuln_draws):
+            self.assertEqual(v.kev, source[v.cve]["kev"])
+            self.assertFalse(hasattr(v, "realized_kev_by_horizon"))
+            np.testing.assert_array_equal(draws, sim.cve_draws[v.cve])
+            if labels[v.cve]:
+                self.assertTrue((draws == 255).all())
+            counted.add(v.cve)
+        self.assertLess(len(counted), len(sim.vulns))
+        self.assertTrue(any(labels.values()))
+        original = source[next(iter(labels))]
+        with patch.dict(original, realized_kev_by_horizon=not original["realized_kev_by_horizon"]):
+            other, changed = realized_inventory(13100, "2024")
+            self.assertEqual(s, other)
+            self.assertNotEqual(labels, changed)
+
+    def test_means_match_trials(self):
+        s, labels = realized_inventory(13100, 2024, "M1_prospective")
+        self.assertFalse(any(v.kev for v in s.vulnerabilities.values()))
+        for sim in (RealizedOutcomeSimulator(s, labels, 5, 173, .005),
+                    Simulator(load_named_scenario("ES"), 30, 219),
+                    Simulator(scenario_from_dict(generate(50, 5, architecture="shared_redundant")), 99, 301)):
+            means = packed_means(sim)
+            for patched in [frozenset(), frozenset(list(sim.index)[::3]), frozenset(sim.index)]:
+                np.testing.assert_allclose(means(patched), sim.outcome(patched).mean(axis=1, dtype=float), atol=1e-8)
+
+
+class PlannerTests(unittest.TestCase):
+    def test_nonlinear_oracle_matches_subsets(self):
+        s = load_named_scenario("NP-1")
+        m = RiskModel(s, replace(CONFIG, local_aggregation="noisy_or"))
+        actions = actions_for(s, "bundle")
+        ceilings = (0, 2, 5, 9)
+        self.assertEqual(exact_oracle_portfolios(m, actions, ceilings),
+                         oracle_portfolios(m, actions, ceilings))
+
+    def test_connected_score_invariance(self):
+        for options in (dict(component_local_centrality=True, uniform_centrality=False, criticality_weights=(.5, .5)),
+                        dict(uniform_centrality=True, criticality_weights=(0., 1.))):
+            config = replace(CONFIG, phi_mode="connected", **options)
+            old, new = [RiskModel(with_isolates(13100, n), config) for n in (0, 60)]
+            self.assertAlmostEqual(old.phi, new.phi, places=12)
+            a = actions_for(old.scenario)
+            ev = [IncrementalEvaluator(m) for m in (old, new)]
+            left, right = [[e.marginal(x.instances).total for x in a] for e in ev]
+            np.testing.assert_allclose(left, right, rtol=0, atol=1e-12)
+            self.assertAlmostEqual(kendalltau(left, right).statistic, 1., places=12)
+
+    def test_incremental_rollup(self):
+        s = load_named_scenario("NP-1")
+        for mode in ("sum", "noisy_or"):
+            m = RiskModel(s, replace(CONFIG, phi_mode="unit", local_aggregation=mode))
+            self.assertEqual(m.phi, 1.)
+            ev = IncrementalEvaluator(m)
+            for a in actions_for(s):
+                gain = ev.marginal(a.instances).total
+                new = m.full(ev.state.patched | a.instances)
+                self.assertAlmostEqual(ev.state.system-new.system, gain, places=12)
+                self.assertEqual(ev.apply(a.instances), new)
+
+    def test_shortest_path_refresh(self):
+        m = RiskModel(load_named_scenario("NP-1"), CONFIG)
+        a = actions_for(m.scenario)
+        first = reachability(m)
+        after = reachability(m, m.scenario.vulnerabilities)
+        self.assertTrue(any(after[k] < first[k] for k in first))
+        with patch("experiments.v5_planner.reachability", wraps=reachability) as refresh:
+            p = reachability_schedule(m, a, [1, len(a)])
+            self.assertGreater(refresh.call_count, 1)
+            self.assertEqual(set(p[-1]), set(a))
+
+    def test_factorial_switches(self):
+        s = stress_inventory(13100)
+        m = RiskModel(s, CONFIG)
+        a = actions_for(s, "bundle")
+        planner = Planner(m, a)
+        with patch.object(planner, "run", wraps=planner.run) as run:
+            full = planner.run([8], pair=True, beam=True)
+            plans = factorial(planner, [8], [()], full)
+            self.assertEqual({(c.kwargs["pair"], c.kwargs["beam"]) for c in run.call_args_list},
+                             {(False, False), (True, False), (False, True), (True, True)})
+        self.assertEqual(len(plans), 5)
+        self.assertTrue(all(_cost(p[0]) <= 8 for p in plans.values()))
+
+    def test_compiled_planner_matches_model(self):
+        for name in ("NP-1", "ES"):
+            m = RiskModel(load_named_scenario(name), CONFIG)
+            a = actions_for(m.scenario, "bundle")
+            planner = Planner(m, a)
+            bits = 0
+            ev = IncrementalEvaluator(m)
+            for action in a:
+                bit = planner.bits[action]
+                self.assertAlmostEqual(planner.gain(bits, bit, .5), ev.marginal(action.instances).total, places=11)
+                bits |= bit
+                ev.apply(action.instances)
+            self.assertEqual(set(planner.run([6])[0]), set(sequential_extend(IncrementalEvaluator(m), a, 6)))
+
+    def test_validation(self):
+        for options in (dict(phi_mode="other"), dict(local_aggregation="other"),
+                        dict(component_local_centrality=1)):
+            with self.assertRaises(ValueError):
+                Config(**options)
+        for size, allowed in ((2001, False), (10001, True), (9, True)):
+            with self.assertRaises(ValueError):
+                generate(size, 0, allow_large=allowed)
+
+
+class StatisticsTests(unittest.TestCase):
+    def test_cost_and_holm(self):
+        a = actions_for(load_named_scenario("ES"), "bundle")
+        subsets = fixed_portfolios(a, 7, 50, 17)
+        self.assertEqual({_cost(s) for s in subsets}, {7})
+        p = paired(1., np.ones(99))
+        self.assertEqual(p["p_raw"], .01)
+        family = [p, dict(p_raw=.012), dict(p_raw=.2)]
+        holm(family)
+        self.assertEqual([x["p_holm"] for x in family], [.03, .03, .2])
+
+    def test_zero_baseline_and_infeasibility(self):
+        rows = [dict(seed=i, minimum=2, budgets=list(range(21)),
+                     curves={"m": {"A": [[base, 0.]]*21}}) for i, base in enumerate((0., 1.))]
+        points = summarize(rows, "m", ["A"])["points"]
+        self.assertFalse(points["5%"]["feasible"])
+        self.assertIsNone(points["10%"]["business_loss"]["policies"])
+        self.assertEqual(points["10%"]["critical_compromise"]["positive_baselines"], 1)
+        self.assertAlmostEqual(points["aurc_21pt"]["critical_compromise"]["policies"]["A"]["per_system"], 1.)
+
+
+class FrozenProtocolTests(unittest.TestCase):
+    def test_lock_and_shortcut(self):
+        s = load_named_scenario("ES")
+        self.assertEqual(CONFIG, Config(prior="Pure-EPSS", phi_mode="connected",
+                                        criticality_weights=(0., 1.), uniform_centrality=True))
+        with patch("vulrg.model._exact_weighted_betweenness", side_effect=AssertionError), \
+                patch("networkx.pagerank", side_effect=AssertionError):
+            for config in (CONFIG, replace(CONFIG, uniform_centrality=False),
+                           replace(LEGACY, uniform_centrality=True)):
+                m = RiskModel(s, config)
+                self.assertFalse(m.centrality_normalized or m.centrality_raw)
+                self.assertEqual(set(m.centrality.values()), {.75})
+        self.assertEqual(RiskModel(s, CONFIG).criticality, {a: x.biz_level/6 for a, x in s.assets.items()})
+        self.assertEqual(len(RiskModel(s, LEGACY).centrality_raw), 3)
+        for name, _, cfg in settings():
+            self.assertEqual(cfg.uniform_centrality, name != "criticality_weights")
+            if name == "dirichlet":
+                self.assertEqual(cfg.criticality_weights, (0., 1.))
+
+    def test_counts_follow_optimizer(self):
+        from vulrg import optimizer
+        s = load_named_scenario("NP-1")
+        m = RiskModel(s, CONFIG)
+        original = optimizer._threshold_states
+        for mode in ("instance", "bundle"):
+            emitted = []
+            actions = actions_for(s, mode)
+            def counted(*args):
+                for state in original(*args):
+                    emitted.append(state)
+                    yield state
+            with patch.object(optimizer, "_threshold_states", counted):
+                plans = exact_oracle_portfolios(m, actions, range(7))
+            stats = optimizer.oracle_state_stats(m, actions, 6)
+            self.assertEqual(stats["enumerated_threshold_states"], len(emitted))
+            self.assertEqual(stats["num_blocks"], 1)
+            costs = {0}
+            for a in actions:
+                costs |= {c+a.cost for c in costs if c+a.cost <= 6}
+            self.assertEqual(stats["dp_table_entries"], len(costs))
+            self.assertEqual(len(plans), 7)
+
+    def test_packed_stress(self):
+        from experiments.v5_arch_noise import FAULTS, crossing
+        s = scenario_from_dict(generate(120, 13100, architecture="shared_redundant"))
+        sim = Simulator(s, 300, 339, internal_foothold_prob=.75, **FAULTS)
+        mean = packed_means(sim)
+        for step in (1, 3, 5):
+            patched = frozenset(list(sim.index)[::step])
+            np.testing.assert_allclose(mean(patched), sim.outcome(patched).mean(axis=1, dtype=float), atol=1e-8)
+        self.assertAlmostEqual(crossing([-2., -1., 1., 1., 2., 3.]), .075)
+        self.assertIsNone(crossing([-1.]*6))
+
+    def test_joined_network_planner(self):
+        from experiments.noise import perturb
+        from vulrg.optimizer import _patches
+        s = perturb(generate(40, 13100), "spurious_edges", .3, 15100)
+        m = RiskModel(s, CONFIG)
+        self.assertGreater(max(map(len, m.target_graphs.values())), 16)
+        planner = Planner(m, actions_for(s))
+        for plan in planner.run([1, 7, 18, 41]):
+            bits, gain = 0, 0.
+            for a in plan:
+                bit = planner.bits[a]
+                gain += planner.gain(bits, bit, planner.mix)
+                bits |= bit
+            self.assertAlmostEqual(gain, m.initial.system - m.full(_patches(plan)).system, places=11)
+
+    def test_strict_exact_homer_width_across_benchmarks(self):
+        from experiments.homer_mulval import HomerEvaluator, _Union
+        for name in ("ES", "NP-1", "NP-1a", "NP-1b", "NP-2", "SCADA", "Boutique"):
+            ev = HomerEvaluator(load_named_scenario(name), strict_exact=True)
+            self.assertLessEqual(max(len(u.edges) for u in ev.routes.values()), 12)
+        ev120 = HomerEvaluator(scenario_from_dict(generate(120, 13100)), strict_exact=True)
+        self.assertLessEqual(max(len(u.edges) for u in ev120.routes.values()), 12)
+        with self.assertRaisesRegex(ValueError, "exceeds 15"):
+            _Union([tuple(range(16))], 1, strict_exact=True)

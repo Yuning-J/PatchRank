@@ -72,27 +72,11 @@ class Simulator:
         self.ordinary = np.array(ordinary, dtype=int) if groups else slice(None)
         self.groups = tuple((target, np.array(indices)) for (target, _), indices in groups.items())
 
-        exploit = np.array([(v.exploitability if v.exploitability is not None else 1.5) / 3.9
-                            for v in self.vulns])
-        active = np.array([bool(v.kev or v.active_exploitation) for v in self.vulns])
-        if susceptibility_mode == "default":
-            history = np.array([np.sqrt(v.epss or 0) for v in self.vulns])
-            exploit_logit = -4.45 + 2.0 * exploit + 3.35 * history + 1.10 * active + .8 * exploit * history
-            probability = 1 / (1 + np.exp(-exploit_logit))
-        else:
-            ep = np.array([v.epss or 0 for v in self.vulns])
-            if susceptibility_mode == "linear_epss":
-                probability = np.clip(.03 + .55 * ep + .14 * exploit + .22 * active, .005, .98)
-            else:
-                probability = np.clip(.015 + .30 * ep + .10 * exploit + .50 * active, .005, .98)
-        probability *= np.array([.7 if v.av == "A" else .33 if v.av == "P" else 1 for v in self.vulns])
-        self.vuln_draws = self._draw(probability)
+        self.vuln_draws = self._susceptibility(susceptibility_mode)
         self.disrupts = self._draw(np.array([min(.98, .10 + .82 * (v.impact / 6) ** 1.35)
                                              for v in self.vulns]))
         links = link_mitigation_overrides or {}
-        edge_access = np.array([
-            e.access ** .8 * min(e.mitigation, links.get((e.source, e.target), e.mitigation)) ** .7
-            for e in scenario.links])
+        edge_access = self._edge_access(scenario, links)
         uniforms = self.rng.random((len(scenario.links), trials), dtype=np.float32)
         self.access = tuple(np.packbits(uniforms < (edge_access * hop_decay ** hop)[:, None], axis=1)
                             for hop in range(max_hops))
@@ -124,6 +108,28 @@ class Simulator:
             failover = alt_rng.random((len(self.groups), trials)) < failover_failure_prob
             self.failures = np.packbits(failover | common, axis=1)
         self.outcome = lru_cache(maxsize=64)(self._outcome)
+
+    def _susceptibility(self, susceptibility_mode):
+        exploit = np.array([(v.exploitability if v.exploitability is not None else 1.5) / 3.9
+                            for v in self.vulns])
+        active = np.array([bool(v.kev or v.active_exploitation) for v in self.vulns])
+        if susceptibility_mode == "default":
+            history = np.array([np.sqrt(v.epss or 0) for v in self.vulns])
+            exploit_logit = -4.45 + 2.0 * exploit + 3.35 * history + 1.10 * active + .8 * exploit * history
+            probability = 1 / (1 + np.exp(-exploit_logit))
+        else:
+            ep = np.array([v.epss or 0 for v in self.vulns])
+            if susceptibility_mode == "linear_epss":
+                probability = np.clip(.03 + .55 * ep + .14 * exploit + .22 * active, .005, .98)
+            else:
+                probability = np.clip(.015 + .30 * ep + .10 * exploit + .50 * active, .005, .98)
+        probability *= np.array([.7 if v.av == "A" else .33 if v.av == "P" else 1 for v in self.vulns])
+        return self._draw(probability)
+
+    def _edge_access(self, scenario, links):
+        return np.array([
+            e.access ** .8 * min(e.mitigation, links.get((e.source, e.target), e.mitigation)) ** .7
+            for e in scenario.links])
 
     def _draw(self, probabilities):
         uniforms = self.rng.random((len(probabilities), self.trials), dtype=np.float32)

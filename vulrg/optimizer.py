@@ -185,6 +185,10 @@ class IncrementalEvaluator:
         mix = model.config.network_mix
         direct = math.fsum(crit[vulns[key].asset] * model.risks[key].direct for key in new)
         indirect = math.fsum(crit[vulns[key].asset] * model.risks[key].indirect for key in new)
+        if model.config.local_aggregation == "noisy_or":
+            patched = state.patched | new
+            changes = [(state.hosts[h], model.host_risk(h, patched)) for h in {model.host_of[k] for k in new}]
+            direct, indirect = (math.fsum(a[i] - b[i] for a, b in changes) for i in (0, 1))
         if self.use_certificate and not any(
                 edge in self.active_exploit_edges for key in new
                 for edge in model.instance_edges.get(key, ())):
@@ -298,7 +302,8 @@ def _ratio_extend(evaluator, remaining, available_budget, synergy):
         return ()
     total_instances = sum(len(a.instances) for a in remaining)
     by_instance = {key: action for action in remaining for key in action.instances}
-    if not evaluator.use_certificate or len(by_instance) != total_instances:
+    if (not evaluator.use_certificate or len(by_instance) != total_instances
+            or evaluator.model.config.local_aggregation != "sum"):
         return _naive_ratio_extend(evaluator, remaining, available_budget, synergy)
 
     model = evaluator.model
@@ -630,7 +635,42 @@ def _network_drops(model, targets, alternatives, masks):
     return drops * (model.config.network_mix * model.phi)
 
 
-def _pod_table(model, targets, actions, cap):
+def _host_choices(model, actions, items, cap):
+    """For nonlinear rollup, condition host-local cost tables on network decisions."""
+    graph = nx.Graph()
+    graph.add_nodes_from(items)
+    hosts = {}
+    for i, a in enumerate(actions):
+        hosts[1 << i] = {model.host_of[k] for k in a.instances}
+        graph.add_edges_from((1 << i, h) for h in hosts[1 << i])
+    blocks = [sum(b for b in block if isinstance(b, int)) for block in nx.connected_components(graph)]
+
+    @lru_cache(4096)
+    def table(block, required, forbidden):
+        affected = {h for b in items if b & block for h in hosts[b]}
+        options = [b for b in items if b & block and not b & (required | forbidden)]
+        result = {}
+        for size in range(len(options) + 1):
+            for extra in combinations(options, size):
+                mask = required | sum(extra)
+                cost = sum(price for b, (price, _) in items.items() if mask & b)
+                if cost <= cap:
+                    patches = _patches(a for i, a in enumerate(actions) if mask & (1 << i))
+                    gain = math.fsum(sum(model.initial.hosts[h]) - sum(model.host_risk(h, patches))
+                                     for h in affected)
+                    _offer(result, cost, (1 - model.config.network_mix) * gain, mask)
+        return result
+
+    def choices(required, forbidden):
+        result = {0: (0., 0)}
+        for block in blocks:
+            result = _convolve(result, table(block, required & block, forbidden & block), cap)
+        return result
+
+    return choices
+
+
+def _pod_inputs(model, targets, actions):
     mix = model.config.network_mix
     vulns = model.scenario.vulnerabilities
     items, owner = {}, {}
@@ -662,6 +702,12 @@ def _pod_table(model, targets, actions, cap):
             orders[order] = None
             alternatives[e] = tuple(choices.items())
 
+    return items, alternatives, tuple(orders), critical
+
+
+def _pod_table(model, targets, actions, cap):
+    items, alternatives, orders, critical = _pod_inputs(model, targets, actions)
+
     def add_item(table, bit):
         cost, gain = items[bit]
         updated = table.copy()
@@ -669,6 +715,18 @@ def _pod_table(model, targets, actions, cap):
             if spent + cost <= cap:
                 _offer(updated, spent + cost, value + gain, selected | bit)
         return updated
+
+    if model.config.local_aggregation == "noisy_or":
+        choices = _host_choices(model, actions, items, cap)
+        result = {}
+        states = _threshold_states(tuple(orders), items, cap)
+        while batch := list(islice(states, 16384)):
+            masks = np.array([s[0] for s in batch], dtype=np.uint64 if len(items) <= 64 else object)
+            drops = _network_drops(model, targets, alternatives, masks)
+            for (required, forbidden, _, _), drop in zip(batch, drops, strict=True):
+                for price, (value, mask) in choices(required, forbidden).items():
+                    _offer(result, price, value + float(drop), mask)
+        return result
 
     free = {0: (0., 0)}
     for bit in items:
@@ -697,6 +755,59 @@ def _pod_table(model, targets, actions, cap):
     return _convolve(best, free, cap)
 
 
+def _oracle_blocks(model, actions, cap):
+    graph = model.network_graph.copy()
+    graph.remove_node(EXT)
+    if model.config.local_aggregation == "noisy_or":
+        for assets in model.assets_by_host.values():
+            graph.add_edges_from(pairwise(a.id for a in assets))
+    owners, seen = {}, set()
+    for action in actions:
+        if type(action.cost) is not int or action.cost <= 0:
+            raise ValueError("Expected positive integer costs")
+        model.validate_patches(action.instances)
+        if seen.intersection(action.instances) or action.id in owners:
+            raise ValueError("Expected disjoint actions with unique IDs")
+        seen.update(action.instances)
+        assets = sorted({model.scenario.vulnerabilities[v].asset for v in action.instances})
+        if assets:
+            graph.add_edges_from(pairwise(assets))
+        owners[action.id] = assets[0] if assets else next(iter(graph))
+    for pod in nx.weakly_connected_components(graph):
+        indices = [i for i, a in enumerate(actions) if owners[a.id] in pod and a.cost <= cap]
+        if not indices:
+            continue
+        local = [actions[i] for i in indices]
+        targets = tuple(t for t in model.targets if t in pod)
+        yield indices, local, targets
+
+
+def oracle_state_stats(model, actions, max_budget=None) -> dict:
+    """Count emitted threshold leaves and populated block cost cells, including cost zero.
+
+    A block with no active threshold uses one empty state. Cost reachability
+    needs only a bitset, without scoring paths or constructing optima.
+    """
+    actions = tuple(sorted(actions, key=lambda a: a.id, reverse=True))
+    cap = _cost(actions) if max_budget is None else min(max_budget, _cost(actions))
+    if type(cap) is not int or cap < 0:
+        raise ValueError("Expected a nonnegative integer budget")
+    blocks = targets_max = actions_max = states = entries = 0
+    for _, local, targets in _oracle_blocks(model, actions, cap):
+        blocks += 1
+        targets_max = max(targets_max, len(targets))
+        actions_max = max(actions_max, len(local))
+        items, _, orders, _ = _pod_inputs(model, targets, local)
+        states += sum(1 for _ in _threshold_states(orders, items, cap))
+        reachable = 1
+        for a in local:
+            reachable |= reachable << a.cost
+        entries += (reachable & ((1 << (cap + 1)) - 1)).bit_count()
+    return dict(num_blocks=blocks, max_block_targets=targets_max,
+                max_block_actions=actions_max, enumerated_threshold_states=states,
+                dp_table_entries=entries)
+
+
 def exact_oracle_portfolios(model, actions, budgets):
     """Exact independent optima for disjoint positive-integer-cost actions.
 
@@ -710,28 +821,9 @@ def exact_oracle_portfolios(model, actions, budgets):
     if not ceilings:
         return {}
     actions = tuple(sorted(actions, key=lambda a: a.id, reverse=True))
-    graph = model.network_graph.copy()
-    graph.remove_node(EXT)
-    owners, seen = {}, set()
-    for action in actions:
-        if type(action.cost) is not int or action.cost <= 0:
-            raise ValueError("Expected positive integer costs")
-        model.validate_patches(action.instances)
-        if seen.intersection(action.instances) or action.id in owners:
-            raise ValueError("Expected disjoint actions with unique IDs")
-        seen.update(action.instances)
-        assets = sorted({model.scenario.vulnerabilities[v].asset for v in action.instances})
-        if assets:
-            graph.add_edges_from(pairwise(assets))
-        owners[action.id] = assets[0] if assets else next(iter(graph))
     cap = min(ceilings[-1], _cost(actions))
     table = {0: (0., 0)}
-    for pod in nx.weakly_connected_components(graph):
-        indices = [i for i, a in enumerate(actions) if owners[a.id] in pod and a.cost <= cap]
-        if not indices:
-            continue
-        local = [actions[i] for i in indices]
-        targets = tuple(t for t in model.targets if t in pod)
+    for indices, local, targets in _oracle_blocks(model, actions, cap):
         values = _pod_table(model, targets, local, cap)
         lifted = {c: (gain, sum(1 << i for j, i in enumerate(indices) if mask & (1 << j)))
                   for c, (gain, mask) in values.items()}

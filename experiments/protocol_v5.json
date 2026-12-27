@@ -1,0 +1,95 @@
+{
+  "protocol_id": "vulrg-evaluation-protocol-v5",
+  "version": "5.1.0",
+  "note": "Locked evaluation protocol governing baseline alignment, external outcome models, planner factorial decomposition, and statistical testing. Historical 2023-2026 archives were previously observed at aggregate level in chronological replay studies; this file locks a single uniform configuration across all runs without post-hoc variant selection.",
+  "locked_default_model": {
+    "prior": "Pure-EPSS",
+    "phi_mode": "connected",
+    "criticality_mode": "business_only",
+    "planner": "VulRG-Seq",
+    "synergy": true,
+    "guard": true,
+    "network_mix_lambda": 0.5,
+    "max_cascade_hops_H": 3,
+    "yen_k_paths": 5,
+    "respect_forwarding": true,
+    "foothold_mode": "service_gated",
+    "downtime_in_objective": false
+  },
+  "budget_protocol": {
+    "planning_grid_fractions": [
+      0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45,
+      0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.0
+    ],
+    "primary_report_fractions_multi_system": [0.05, 0.10, 0.20],
+    "primary_report_fractions_small_case": [0.10, 0.20],
+    "secondary_summary": "aurc_21pt",
+    "infeasible_checkpoint_rule": "Mark checkpoint N/A and exclude from point tests whenever floor(fraction * total_cost) < min_action_cost"
+  },
+  "endpoints": [
+    "critical_compromise",
+    "business_loss"
+  ],
+  "outcome_models": {
+    "M1_realized_kev": {
+      "description": "External realized CISA KEV exploitation on enterprise/perimeter/ICS product CVE cohorts (2023, 2024, 2025), with CVE-level shared realization Y_cve across hosts.",
+      "cohorts": ["2023", "2024", "2025"],
+      "primary_slice": "snapshot_t0_shared_kev_prefix_and_pure_epss",
+      "prospective_sensitivity_slice": "strict_pre_kev_disclosure_signals",
+      "background_unreported_rates": [0.0, 0.002, 0.005],
+      "systems_per_cohort": 20
+    },
+    "M2_homer_mulval": {
+      "description": "Exact Boolean/Shannon union probability over acyclic simple attack paths following Homer et al. (2013) [10] with atomic per-CVE EPSS probabilities (plus NVD exploitability/3.9 sensitivity) and downstream dependency outage propagation. Homer-Hardening-Seq is marked as self-evaluating on M2 critical_compromise.",
+      "atomic_probability_modes": ["epss", "cvss_expl"]
+    },
+    "M3_sim_ref": {
+      "description": "Reference common-random-numbers stochastic simulator (5,000 trials per system).",
+      "trials": 5000
+    }
+  },
+  "comparators": {
+    "sequential_primary": [
+      "VulRG-Seq",
+      "EPSS-Reachability-Seq",
+      "AttackGraph-Only-Seq",
+      "DepGraph-Only-Seq",
+      "Homer-Hardening-Seq"
+    ],
+    "static_reference": [
+      "EPSS",
+      "CVSS-Base",
+      "CVSS-Env",
+      "Two-tier (KEV-first)",
+      "EPSS-Reachability-Static",
+      "AttackGraph-Only-Static",
+      "DepGraph-Only-Static",
+      "VulRG-Static"
+    ],
+    "exact_benchmarks": [
+      "Oracle-Index",
+      "Oracle-Opt"
+    ]
+  },
+  "planner_factorial_R3": [
+    {"name": "Static", "sequential": false, "synergy": false, "guard": false},
+    {"name": "Seq-Greedy", "sequential": true, "synergy": false, "guard": false},
+    {"name": "Seq+Beam", "sequential": true, "synergy": false, "guard": true},
+    {"name": "Seq+Pair", "sequential": true, "synergy": true, "guard": false},
+    {"name": "Seq+Pair+Beam", "sequential": true, "synergy": true, "guard": true}
+  ],
+  "statistical_inference": {
+    "bootstrap_draws": 10000,
+    "pvalue_estimator": "two_sided_phipson_smyth_plus_one",
+    "multiplicity_correction": "holm_bonferroni",
+    "primary_holm_family": "Enterprise-120 and M1_realized_kev at 10% and 20% budgets across sequential_primary comparators (4 comparators x 2 endpoints = 8 hypotheses per budget/model)",
+    "single_system_case_studies": ["ES", "NP-1", "NP-1a", "NP-1b", "NP-2", "SCADA", "Boutique"],
+    "supplement_only_trivial_graph": ["OpenPLC"]
+  },
+  "diagnostics": {
+    "R5_fixed_cost_random_portfolios": 500,
+    "R6_scale_sizes": [10, 50, 100, 250, 500, 1000, 2000, 5000, 10000],
+    "R9_lambda_pareto_grid": [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0],
+    "R9_isolated_local_hosts_added": [0, 60, 120]
+  }
+}

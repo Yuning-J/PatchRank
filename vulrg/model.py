@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import pairwise
+import gc
 import math
 
 import networkx as nx
@@ -41,6 +42,9 @@ class Config:
     foothold_mode: str = "annotated"
     redundancy_factor: float = 1.0
     remote_dos_reachability: bool = False
+    phi_mode: str = "global"
+    component_local_centrality: bool = False
+    local_aggregation: str = "sum"
 
     def __post_init__(self):
         for weights, length in ((self.el_weights, 3), (self.propagation_weights, 2),
@@ -59,6 +63,9 @@ class Config:
                 or not 0 <= self.redundancy_factor <= 1
                 or type(self.max_cascade_hops) is not int or self.max_cascade_hops < 1
                 or type(self.respect_forwarding) is not bool
+                or self.phi_mode not in ("global", "connected", "unit")
+                or type(self.component_local_centrality) is not bool
+                or self.local_aggregation not in ("sum", "noisy_or")
                 or type(self.remote_dos_reachability) is not bool):
             raise ValueError("Invalid model settings")
 
@@ -204,6 +211,19 @@ def _pagerank_without_scipy(graph):
 
 class RiskModel:
     def __init__(self, scenario, config=Config()):
+        # Repeated scans of the growing snapshot can dominate large builds.
+        # Defer cyclic collection for this allocation burst only.
+        defer = (len(scenario.assets) >= 5000 and gc.isenabled()
+                 and (config.uniform_centrality or config.criticality_weights[0] == 0))
+        if defer:
+            gc.disable()
+        try:
+            self._initialize(scenario, config)
+        finally:
+            if defer:
+                gc.enable()
+
+    def _initialize(self, scenario, config):
         self.scenario = scenario
         self.config = config
         self.components_by_asset = group(scenario.components.values(), lambda c: c.asset)
@@ -220,23 +240,39 @@ class RiskModel:
                 if not rho:
                     continue
             self.fd.add_edge(dep.dependent, dep.prerequisite, rho=rho, distance=-math.log(rho))
-        self.propagation = self.fd.reverse(copy=True)
-        degree = dict(self.propagation.out_degree(weight="rho"))
-        between = _exact_weighted_betweenness(self.propagation)
-        try:
-            rank = nx.pagerank(self.fd, alpha=.85, weight=None, tol=1e-13, max_iter=1000)
-        except ModuleNotFoundError as exc:
-            if exc.name != "scipy":
-                raise
-            rank = _pagerank_without_scipy(self.fd)
-        self.centrality_raw = dict(degree=degree, betweenness=between, pagerank=rank)
-        self.centrality_normalized = {name: minmax(values) for name, values in self.centrality_raw.items()}
-        self.centrality = {
-            c: config.component_floor + (1 - config.component_floor) * (
-                .5 if config.uniform_centrality else math.fsum(
-                    values[c] for values in self.centrality_normalized.values()) / 3)
-            for c in scenario.components
-        }
+        if config.uniform_centrality or config.criticality_weights[0] == 0:
+            self.propagation = self.fd.reverse(copy=False)
+            self.centrality_raw = {}
+            self.centrality_normalized = {}
+            self.centrality = dict.fromkeys(
+                scenario.components, config.component_floor + (1 - config.component_floor) * .5)
+        else:
+            self.propagation = self.fd.reverse(copy=True)
+            degree = dict(self.propagation.out_degree(weight="rho"))
+            between = _exact_weighted_betweenness(self.propagation)
+            try:
+                rank = nx.pagerank(self.fd, alpha=.85, weight=None, tol=1e-13, max_iter=1000)
+            except ModuleNotFoundError as exc:
+                if exc.name != "scipy":
+                    raise
+                rank = _pagerank_without_scipy(self.fd)
+            self.centrality_raw = dict(degree=degree, betweenness=between, pagerank=rank)
+            self.centrality_normalized = {name: minmax(values) for name, values in self.centrality_raw.items()}
+            if config.component_local_centrality:
+                for members in nx.weakly_connected_components(self.fd):
+                    local = self.fd.subgraph(sorted(members)).copy()
+                    measures = dict(degree={c: degree[c] for c in members},
+                                    betweenness=_exact_weighted_betweenness(local.reverse()),
+                                    pagerank=_pagerank_without_scipy(local))
+                    for name, values in measures.items():
+                        self.centrality_raw[name].update(values)
+                        self.centrality_normalized[name].update(minmax(values))
+            self.centrality = {
+                c: config.component_floor + (1 - config.component_floor) * (
+                    math.fsum(
+                        values[c] for values in self.centrality_normalized.values()) / 3)
+                for c in scenario.components
+            }
         self.asset_centrality = {asset: math.fsum(self.centrality[c.id] for c in components)
                                  / len(components) for asset, components in self.components_by_asset.items()}
         self.business = {a.id: .5 if config.uniform_business else a.biz_level / 6
@@ -257,17 +293,28 @@ class RiskModel:
         self.ancestral_targets = {}
         reachable = nx.descendants(self.network_graph, EXT) | {EXT}
         for target in self.targets:
-            ancestors = (nx.ancestors(self.network_graph, target) | {target}) & reachable
-            local = {node: tuple(sorted(neighbor for neighbor in self.network_graph[node]
-                                       if neighbor in ancestors)) for node in sorted(ancestors)}
-            # Simple paths end at the target, so its outgoing links never lie on a route to it.
-            local[target] = ()
+            # Build the induced graph backwards so a shared external source
+            # need never rescan every pod's entry for each target.
+            incoming = self.incoming
+            adjacency = {target: []}
+            pending = [target] if target in reachable else []
+            while pending:
+                node = pending.pop()
+                for source, _ in incoming.get(node, ()):
+                    if source not in reachable or source == target:
+                        continue
+                    if source not in adjacency:
+                        adjacency[source] = []
+                        pending.append(source)
+                    adjacency[source].append(node)
+            local = {node: tuple(sorted(adjacency[node])) for node in sorted(adjacency)}
             self.target_graphs[target] = local
             edges = tuple((u, v) for u, neighbors in local.items() for v in neighbors)
             self.target_edges[target] = edges
             for edge in edges:
                 self.ancestral_targets.setdefault(edge, set()).add(target)
-        self._cached_paths = lru_cache(maxsize=12000)(self._paths_for_weights)
+        cache_size = max(12000, 8 * len(self.targets))
+        self._cached_paths = lru_cache(maxsize=cache_size)(self._paths_for_weights)
         self.exploit_values = {
             v.id: min(1, self.risks[v.id].el * (1 + config.scope_bonus * v.scope_changed))
             for v in scenario.vulnerabilities.values() if can_gain_foothold(v, config.foothold_mode)
@@ -301,9 +348,20 @@ class RiskModel:
                                    baseline.weights, baseline.paths, baseline.exposure,
                                    baseline.transit_weights)
 
-    @staticmethod
-    def _baseline_scale(state):
-        return state.host_total / max(state.network, EPSILON) if state.network > 0 else 1.0
+    def _baseline_scale(self, state):
+        if self.config.phi_mode == "unit" or state.network <= 0:
+            return 1.0
+        total = state.host_total
+        if self.config.phi_mode == "connected":
+            incident = {a for edge in self.links for a in edge if a != EXT}
+            if len(incident) != len(self.scenario.assets):
+                # A host can contain both incident and disconnected assets.
+                omit = {k for k, v in self.scenario.vulnerabilities.items() if v.asset not in incident}
+                hosts = {self.scenario.assets[a].host for a in incident}
+                total = math.fsum(x for host in hosts for x in self.host_risk(host, omit))
+            else:
+                total = math.fsum(x for pair in state.hosts.values() for x in pair)
+        return total / max(state.network, EPSILON)
 
     def _external_delivery(self):
         """Compute external delivery via forwarding paths and an exposed final link."""
@@ -414,6 +472,11 @@ class RiskModel:
     def host_risk(self, host, patched):
         keys = [key for key in self.instances_by_host.get(host, ()) if key not in patched]
         vulns = self.scenario.vulnerabilities
+        if self.config.local_aggregation == "noisy_or":
+            def aggregate(field):
+                terms = (self.criticality[vulns[k].asset] * getattr(self.risks[k], field) for k in keys)
+                return 1 - math.prod(1 - min(1., max(0., x)) for x in terms)
+            return aggregate("direct"), aggregate("indirect")
         return (math.fsum(self.criticality[vulns[key].asset] * self.risks[key].direct for key in keys),
                 math.fsum(self.criticality[vulns[key].asset] * self.risks[key].indirect for key in keys))
 
@@ -532,10 +595,17 @@ class RiskModel:
                     path_effects.append(dict(asset=target, path=path, replacement=replacement,
                                              probability_before=previous, replacement_probability=current,
                                              changed_edges=changed, contribution=contribution))
+        removed = set(before.patched)
         for key in sorted(after.patched - before.patched):
             risk = self.risks[key]
             asset = self.scenario.vulnerabilities[key].asset
             factor = (1 - self.config.network_mix) * self.criticality[asset] * risk.el * risk.pl * risk.impact
+            if self.config.local_aggregation == "noisy_or" and risk.indirect:
+                host = self.host_of[key]
+                old_indirect = self.host_risk(host, removed)[1]
+                removed.add(key)
+                drop = old_indirect - self.host_risk(host, removed)[1]
+                factor *= drop / (self.criticality[asset] * risk.indirect)
             for path, attenuation, weighted in risk.downstream:
                 dependency_effects.append(dict(instance=key, path=path, target=path[-1],
                                                    attenuation=attenuation, contribution=factor * weighted))

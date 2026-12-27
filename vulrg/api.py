@@ -95,7 +95,10 @@ def _prepare(target, mode, prior, config):
         scenario = load_named_scenario(target)
     else:
         scenario = validate_scenario(target)
-    model = RiskModel(scenario, replace(config or Config(), prior=prior))
+    cfg = config or Config()
+    if prior is not None:
+        cfg = replace(cfg, prior=prior)
+    model = RiskModel(scenario, cfg)
     return model, actions_for(scenario, mode)
 
 
@@ -113,7 +116,7 @@ def _step(action, card):
                 network=card["network"], total=card["total"], witness=top_witness(card))
 
 
-def rank_actions(scenario_or_name, *, mode="instance", prior="VulRG-EL", top_k: int | None = 10,
+def rank_actions(scenario_or_name, *, mode="instance", prior: str | None = None, top_k: int | None = 10,
                  config: Config | None = None) -> dict:
     """Rank independent baseline interventions by marginal benefit per cost unit."""
     if top_k is not None and (type(top_k) is not int or top_k < 1):
@@ -126,7 +129,7 @@ def rank_actions(scenario_or_name, *, mode="instance", prior="VulRG-EL", top_k: 
                 network_targets=len(model.targets), ranked_actions=rows)
 
 
-def plan_portfolio(scenario_or_name, *, budget: int | float, mode="instance", prior="VulRG-EL",
+def plan_portfolio(scenario_or_name, *, budget: int | float, mode="instance", prior: str | None = None,
                    config: Config | None = None, include_oracle: bool = False) -> dict:
     """Plan at one cap. Each action's card is conditional on all preceding actions."""
     model, actions = _prepare(scenario_or_name, mode, prior, config)
@@ -157,7 +160,7 @@ def plan_portfolio(scenario_or_name, *, budget: int | float, mode="instance", pr
     return result
 
 
-def explain_action(scenario_or_name, action_id: str, *, mode="instance", prior="VulRG-EL",
+def explain_action(scenario_or_name, action_id: str, *, mode="instance", prior: str | None = None,
                    config: Config | None = None) -> dict:
     """Explain one baseline action, accepting any constituent instance ID for a bundle."""
     model, actions = _prepare(scenario_or_name, mode, prior, config)

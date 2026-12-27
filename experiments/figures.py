@@ -186,7 +186,7 @@ def _format_power_of_ten(value, _position):
     return f"$10^{{{int(round(np.log10(value)))}}}$"
 
 
-# --- Fig. 1: architecture diagram -------------------------------------------------
+# Fig. 1: architecture diagram
 
 def _diagram_panel(fig, left, width, title):
     """Framed panel whose data units are points measured from its bottom-left corner."""
@@ -407,7 +407,7 @@ def _architecture(walks, advisory, root):
           "VulRG dual-graph architecture, explanation card, and incremental optimizer")
 
 
-# --- Fig. 3: budget curves --------------------------------------------------------
+# Fig. 3: budget curves
 
 def _curve_handle(policy, style):
     return Line2D([0], [0], color=style.color, linestyle=style.linestyle,
@@ -496,7 +496,7 @@ def _aurc(curve_rows, root):
     _save(fig, root, "fig_aurc_curves", "Critical compromise and interruption across patch budgets")
 
 
-# --- Fig. 4: NP factorial effects and patch decompositions -------------------------
+# Fig. 4: NP factorial effects and patch decompositions
 
 def _np(factorial, walks, root):
     fig = _new_figure(NP_HEIGHT)
@@ -568,7 +568,7 @@ def _np(factorial, walks, root):
     _save(fig, root, "fig_np_explainability", "NP factorial contrasts and patch risk decomposition")
 
 
-# --- Fig. 5: ablations and prior pairing --------------------------------------------
+# Fig. 5: ablations and prior pairing
 
 def _draw_ablation_forest(ax, ablations):
     """Loss-AURC change of each ablation against the full model, largest first."""
@@ -667,7 +667,7 @@ def _ablation(ablations, priors, root):
     _save(fig, root, "fig_ablation_priors", "Dual-graph ablation and node priors on Enterprise-120")
 
 
-# --- Fig. 6: parameter sensitivity ----------------------------------------------------
+# Fig. 6: parameter sensitivity
 
 def _plot_interval_series(ax, x_values, settings, metric, color, marker, ribbon_alpha=.14):
     means, lower_bounds, upper_bounds = [], [], []
@@ -748,7 +748,7 @@ def _sensitivity(sensitivity_rows, root):
     _save(fig, root, "fig_sensitivity", "Parameter sensitivity of rankings and simulated risk")
 
 
-# --- Fig. 7: scalability ------------------------------------------------------------
+# Fig. 7: scalability
 
 def _format_seconds(seconds):
     return f"{seconds:.1f} s" if seconds >= 10 else f"{seconds:.2f} s"
@@ -819,7 +819,7 @@ def _scaling(measurements, root):
     _save(fig, root, "fig_scalability", "Full and incremental ranking time")
 
 
-# --- Fig. 8: threat regime and inventory noise ----------------------------------------
+# Fig. 8: threat regime and inventory noise
 
 def _side_legend(ax, handles, title, top):
     """Titled legend in the column to the right of ``ax``, clear of every curve."""
@@ -1060,6 +1060,13 @@ if __name__ == "__main__":
     project = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, default=project / "results")
-    parser.add_argument("--output", type=Path, default=project / "results/figures")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--legacy", action="store_true")
     options = parser.parse_args()
-    render_all(options.results, options.output)
+    if options.legacy or not (options.results / "v5_walkthrough.json").exists():
+        render_all(options.results, options.output or project / "results/figures")
+    else:
+        import sys
+        sys.path.insert(0, str(project))
+        from experiments.v5_figures import render
+        render(options.results, options.output)

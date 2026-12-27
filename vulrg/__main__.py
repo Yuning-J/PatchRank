@@ -65,6 +65,10 @@ def main() -> None:
             sub.add_argument("--scenario", required=True, help="Benchmark label or JSON file")
             sub.add_argument("--mode", choices=("instance", "bundle"), default="instance")
             sub.add_argument("--prior", choices=PRIORS, default="VulRG-EL")
+            sub.add_argument("--phi-mode", choices=("global", "connected", "unit"), default="global")
+            sub.add_argument("--business-only", action="store_true",
+                             help="Use pure business criticality without topological centrality")
+            sub.add_argument("--max-hops", type=int, default=3)
         if command == "validate":
             sub.add_argument("path")
         elif command == "rank":
@@ -73,7 +77,6 @@ def main() -> None:
             budget = sub.add_mutually_exclusive_group(required=True)
             budget.add_argument("--budget", type=int)
             budget.add_argument("--budget-fraction", type=float)
-            sub.add_argument("--max-hops", type=int, default=3)
             sub.add_argument("--oracle", action="store_true")
         elif command == "explain":
             sub.add_argument("--action", required=True)
@@ -87,13 +90,15 @@ def main() -> None:
         elif args.command == "validate":
             data = dict(valid=True, **_metadata(validate_scenario(args.path)))
         else:
-            options = dict(mode=args.mode, prior=args.prior)
+            cfg = Config(prior=args.prior, max_cascade_hops=args.max_hops, phi_mode=args.phi_mode,
+                         uniform_centrality=args.business_only,
+                         criticality_weights=(0.0, 1.0) if args.business_only else (0.5, 0.5))
+            options = dict(mode=args.mode, config=cfg)
             if args.command == "rank":
                 data = rank_actions(args.scenario, top_k=args.top, **options)
             elif args.command == "plan":
                 cap = args.budget if args.budget is not None else args.budget_fraction
-                data = plan_portfolio(args.scenario, budget=cap, include_oracle=args.oracle,
-                                      config=Config(max_cascade_hops=args.max_hops), **options)
+                data = plan_portfolio(args.scenario, budget=cap, include_oracle=args.oracle, **options)
             else:
                 data = explain_action(args.scenario, args.action, **options)
     except ValueError as exc:

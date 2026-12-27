@@ -1,6 +1,6 @@
 # PatchRank
 
-PatchRank turns a dated software inventory into a patch plan that fits a maintenance budget. Each recommendation shows how much risk it removes locally, which downstream services benefit and which communication routes change.
+PatchRank turns a dated software inventory into a patch plan that fits a maintenance budget. Each recommendation shows how much risk it removes locally, which downstream services benefit through functional dependencies, and which network communication routes change.
 
 [![arXiv 2502.11143](https://img.shields.io/badge/arXiv-2502.11143-b31b1b)](https://arxiv.org/abs/2502.11143)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0072B2)](pyproject.toml)
@@ -9,10 +9,10 @@ PatchRank turns a dated software inventory into a patch plan that fits a mainten
 
 ![Communication and service graphs feed a three-channel explanation and a budgeted patch plan](assets/dual_graph_overview.svg)
 
-- **Compare interventions.** Rank individual findings or upgrade a component once to cover all its findings.
-- **Audit the change.** Inspect route replacements, edges whose exposure fell and dependency paths behind each reduction.
-- **Plan under a cap.** Recompute gains after each choice. Compare a guarded plan with the exact optimum for the model index.
-- **Work offline.** Reuse frozen observations, bring a JSON inventory or generate a segmented enterprise with shared suppliers.
+- **Compare interventions.** Rank unit-cost vulnerability patches or upgrade a component once at integer cost to clear all its findings.
+- **Audit the change.** Inspect route replacements, forwarding gateways (`f_e = 1`), foothold gating, and bounded cross-host service cascades behind each reduction.
+- **Plan under a cap.** Re-evaluate marginal benefits after each commitment, propose shared-edge pairs, guard integer upgrade budgets with a cost-bucketed beam, and benchmark against an exact threshold-knapsack index solver.
+- **Work offline.** Run deterministic experiments over day-sealed benchmarks, external Realized-KEV cohorts (2023-2025), and exact MulVAL/Homer Boolean path-union models without network access.
 
 ## 60-Second Quick Start
 
@@ -27,7 +27,7 @@ patchrank explain --scenario Boutique --mode bundle --action postgres.db
 patchrank validate examples/minimal_enclave.json
 ```
 
-The Boutique plan spends 12 cost units across four component upgrades. Its text output is shown below.
+The Boutique plan spends 12 cost units across four component upgrades:
 
 ```text
 s4_cloud_boutique | bundle | spent 12/12 | system risk 4.3452 -> 2.2383
@@ -38,89 +38,87 @@ frontend.app (cost 4)  reduction 0.4759  network ingress -> frontend
 Oracle reduction 2.1069 | gap 0.0000
 ```
 
-Here the planner ties the exact index optimum at the displayed precision. The index is a model score. Simulated business loss and critical compromise are evaluated separately. Add `--format json` for machine-readable output. The `vulrg` executable and `python -m vulrg` expose the same commands.
+Here the planner matches the exact index optimum. Add `--format json` for machine-readable output. Both `patchrank` and `python -m vulrg` expose the same CLI commands.
 
 ## Python API Quick Start
 
 ```python
-from vulrg import load_named_scenario, plan_portfolio, explain_action
+from vulrg import Config, load_named_scenario, plan_portfolio, explain_action
 
 scenario = load_named_scenario("Boutique")
+locked = Config(
+    prior="Pure-EPSS",
+    phi_mode="connected",
+    uniform_centrality=True,
+    criticality_weights=(0.0, 1.0),
+)
 plan = plan_portfolio(
-    scenario, mode="bundle", budget=0.25, include_oracle=True
+    scenario, mode="bundle", budget=0.25, config=locked, include_oracle=True
 )
 print(plan["spent_cost"], plan["budget_cap"])
-print(plan["risk_reduction"])
-print(plan["oracle"]["index_gap"])
+print(plan["risk_reduction"], plan["oracle"]["index_gap"])
 
 first = plan["selected_actions"][0]
-card = explain_action(scenario, first["action"], mode="bundle")
+card = explain_action(scenario, first["action"], mode="bundle", config=locked)
 print(card["direct"], card["indirect"], card["network"])
 for path in card["path_witnesses"]:
     print(path["path"], path["replacement"], path["contribution"])
 ```
 
-An integer such as `1` buys one cost unit. A float such as `1.0` covers the entire inventory. Each step in `selected_actions` accounts for earlier selections, while `explain_action` starts at the original snapshot. See the [custom inventory example](examples/plan_custom_inventory.py) for ranking and planning together.
+Setting `phi_mode="connected"` with business-only criticality (`uniform_centrality=True, criticality_weights=(0.0, 1.0)`) aligns baseline scales strictly over communication-connected assets, guaranteeing exact invariance when disconnected local-only hosts are added to an inventory. See [examples/plan_custom_inventory.py](examples/plan_custom_inventory.py) for end-to-end ranking and planning on a custom JSON snapshot.
 
 ## Built-In Benchmarks & Custom Scenario Schema
 
-The five inventory files use a 2024-08-08 cutoff. Eight named cases include four topologies over the same NP inventory.
+All base scenario fixtures are sealed at cutoff `2024-08-08`, complemented by annual 2023-2025 Realized-KEV product cohorts in `data/scenarios/realized_cohorts.json`.
 
 | Label | Assets | Findings | Question |
 | :--- | ---: | ---: | :--- |
-| ES | 9 | 55 | Which shared services connect local and network risk? |
-| OpenPLC | 1 | 5 | What does propagation add within one host? |
-| NP-1, NP-1a, NP-1b, NP-2 | 6 | 11 | How do entry and internal link removals interact? |
-| SCADA | 7 | 10 | How do zone crossings affect the ranking? |
-| Boutique | 15 | 34 | What changes on a Kubernetes service call graph modeled on Online Boutique? |
-| Enterprise-120 (generated) | 120 | Seeded | Compare isolated pods, a shared supplier, one or two brokers, four replicas and availability-only findings. |
+| ES | 9 | 55 | How do forwarding gateways, foothold labels, and parallel DMZ routes interact? |
+| OpenPLC | 1 | 5 | What does intra-host component propagation add without network routing? |
+| NP-1, NP-1a, NP-1b, NP-2 | 6 | 11 | How do perimeter and internal topology changes shift three-channel reductions? |
+| SCADA | 7 | 10 | How do industrial control zones shape patch selection? |
+| Boutique | 15 | 34 | When does deeper dependency tracing help on a Kubernetes microservice call graph? |
+| Enterprise-120 (generated) | 120 | Seeded | Compare isolated pods, shared providers, one- and two-broker chains, and four-replica failover. |
+| Realized-120 (2023-2025) | 120 | Dated cohorts | Evaluate prospective pre-KEV and snapshot CVE pools against realized CISA KEV outcomes. |
 
-Start with [minimal_enclave.json](examples/minimal_enclave.json), read the [scenario guide](docs/scenario-format.md) and check the [JSON Schema](schemas/scenario.schema.json). Dependency records point from a consumer to its prerequisite. Outages travel in the opposite direction. The [fixture notes](data/scenarios/README.md) describe placement assumptions and the six generator settings.
+Start with [minimal_enclave.json](examples/minimal_enclave.json), read the [scenario guide](docs/scenario-format.md), and validate custom inventories against [scenario.schema.json](schemas/scenario.schema.json):
 
 ```sh
 python data/scenarios/synthetic_generator.py 120 13100 --architecture shared_two_brokers --output inventory.json
 patchrank validate inventory.json
-patchrank plan --scenario inventory.json --budget-fraction 0.1 --max-hops 3
+patchrank plan --scenario inventory.json --prior Pure-EPSS --phi-mode connected --business-only --budget-fraction 0.2 --max-hops 3
 python examples/plan_custom_inventory.py
 ```
 
-## Offline Experimental Suite (E1–E8) & Reproduction Matrix
+## Offline Experimental Suite (RQ1-RQ5)
 
-Install the experiment and test dependencies once. All benchmark runs then use local inputs.
+Install dependencies once; all tests, evaluations, and figure scripts run offline from local fixtures and locked protocol [experiments/protocol_v5.json](experiments/protocol_v5.json).
 
 ```sh
 pip install -r requirements.txt
 python -m unittest discover -s tests -v
-python experiments/run_all.py --quick --workers 4
-python experiments/run_all.py --workers 6
+python experiments/v5_walkthrough.py
+python experiments/v5_suite.py --workers 6 --timing-workers 1
+python experiments/v5_arch_noise.py --workers 6
 python experiments/figures.py --results results --output results/figures
-python experiments/run_all.py --stage external
 ```
 
-The smoke profile writes to `results/smoke/`. The full run writes tables, a summary, a manifest and figures under `results/`. Use the external stage alone to recompute E8. It uses 5,000 trials, 20 inventory seeds and 1,000 paired bootstrap draws at full size. Its quick profile uses 512 trials, two seeds and 200 draws.
-
-| Study | Inputs and outputs | Reproduction |
+| Research Question | Scope and Outputs under `results/` | Outcome Models |
 | :--- | :--- | :--- |
-| E1 | Residual curves, budget schedules and index oracles | Recomputed |
-| E1b | Initial internal foothold sensitivity | Recomputed |
-| E2 priors | Matched node priors on the same portfolios and trials | Recomputed |
-| E2 disclosure queues | Day-sealed historical coverage, contrasts, availability and attribution | Frozen aggregates copied to tables. Individual queue events are unavailable. |
-| E3 | Graph ablations and parameter sensitivity | Recomputed |
-| E4 | Explanation accounting and witness interventions | Recomputed |
-| E5 | Timing, memory and acceleration diagnostics | Measured locally, dependent on hardware |
-| E6 | Missing or incorrect inventory observations | Recomputed |
-| E7 | Matched architectures, supplier fan-out and cascade depth | Recomputed |
-| E8 | Boutique, alternative outcome assumptions and correlated provider omissions | Recomputed |
+| Walkthrough & Oracles | ES 55-finding ledger, BIND foothold audit, exhaustive 1,485-pair synergy, NP 2x2 factorial, and exact threshold-knapsack state counts (`v5_walkthrough.json`) | Exact index, M2, M3 |
+| RQ1: Baselines & 2x2 Factorial | Sequential vs. static comparators (`EPSS-Reachability-Seq`, `Homer-Hardening-Seq`, `Oracle-Index`) and `Pair x Beam` planner switches (`v5_r1_r2_baselines.json`, `v5_r3_factorial.json`) | M1, M2, M3 |
+| RQ2: External Outcomes & Alignment | 2023-2025 prospective and snapshot Realized-KEV cohorts, exact MulVAL/Homer path unions, and 500-portfolio fixed-cost Spearman alignment (`v5_r5_alignment.json`) | M1, M2, M3 |
+| RQ3: Service Architecture & Depth | Matched 24-consumer `1-Hop SPOF`, `1-Broker`, `2-Broker`, `4-Replica HA` (ideal and correlated failover faults), provider arc omission, and Online Boutique (`v5_rq3_architecture.json`) | M2, M3 |
+| RQ4: Pareto, Invariance & Noise | Sequential `lambda` frontier, `+60/+120` disconnected-host invariance, internal assumed breach, and `0%-30%` link/foothold error breakevens (`v5_r9_pareto_invariance.json`, `v5_rq4_noise_breach.json`) | M1, M2, M3 |
+| RQ5: Five-Level Runtime Scaling | Unloaded single-worker 5-level attribution at 2,000 assets, scaling from 10 to 10,000 assets, and `shared_chokepoint` / `dense_mesh` stress tests (`v5_r6_scaling.json`) | Exact incremental evaluator |
 
-E8 tests imperfect and correlated failover. Once a replica disruption reaches a failover group, a consumer can lose service through a failed switchover (15%) or a failover breakdown shared across the pool (10%). Neither event independently disables healthy replicas.
-
-Lower area under the normalized residual curve (AURC) means less simulated harm over the budget grid. Paired differences subtract the comparator from the named policy. E8 holds plans fixed when varying outcome assumptions and evaluates missing records on the intact system. These are controlled simulations. They do not measure incident reductions in a production deployment.
+Note: `EPSS-Reachability-Seq` and `EPSS-Reachability-Static` weight archived EPSS by analytical shortest-path reachability rather than a proprietary neural-logic model. `Homer-Hardening-Seq` (`experiments/homer_mulval.py`) implements exact Boolean conjunctive simple-path union evaluation and greedy sequential hardening following Homer et al. (2013).
 
 ## Background & Relationship to the arXiv:2502.11143 Paper
 
-PatchRank implements the graph-based patch ranking approach introduced in [*VulRG: Multi-Level Explainable Vulnerability Patch Ranking for Complex Systems Using Graphs*](https://arxiv.org/abs/2502.11143). The Python package retains the `vulrg` name.
+PatchRank builds on the dual-graph vulnerability prioritization line introduced in [*VulRG: Multi-Level Explainable Vulnerability Patch Ranking for Complex Systems Using Graphs*](https://arxiv.org/abs/2502.11143) (the Python package retains the `vulrg` import name for compatibility).
 
-This release extends the preprint with service-specific link exposure, forwarding rules that distinguish relay traffic from terminal access, bounded cross-host disruption cascades and failover groups. An incremental evaluator certifies when route calculations can be skipped without changing a marginal score. A guarded budgeted planner and an exact threshold-knapsack solver support portfolio comparisons. The E1–E8 suite evaluates predictions, explanations and sensitivity to modeling assumptions.
+Compared with the initial static per-finding preprint, this codebase adds forwarding-aware transit semantics (`f_e in {0, 1}`), service-gated foothold eligibility, bounded cross-host availability cascades with replica failover groups, connected-asset baseline scaling with exact irrelevant-host invariance, a `2 x 2` guarded sequential portfolio planner (`Pair x Beam`), an exact route-skipping incremental evaluator, an exact threshold-knapsack fixed-budget reference solver, and multi-outcome evaluation across external Realized-KEV cohorts and exact MulVAL/Homer attack-graph path unions.
 
 ## Citation
 
