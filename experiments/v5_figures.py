@@ -16,7 +16,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from experiments.v5_config import (AREA, C, L, DEPTH, DESIGNS, ENTERPRISE, FACTORS, HOMER,
+from experiments.v5_config import (AREA, C, L, DEPTH, DESIGNS, ENTERPRISE, EXP, FACTORS, HOMER, PLANNERS,
                                    MAIN, REACH, ROOT, Data, one, residual)
 
 BLUE, RED, GREEN, GOLD, PURPLE, SKY, INK = COLORS = (
@@ -200,16 +200,30 @@ def comparison(d):
 def external(d):
     fig = figure(3.24)
     a, b, c, e = fig.subplots(2, 2).flat
-    rows = [d.baseline("Realized-120", m) for m in ("M1_new_0.002", "M1_all_0.002")]
-    rows.append(d.baseline(model="M2_cvss"))
+    arms = d.c1_c3["factorial"]
     for ax, key, letter in ((a, "10%", "a"), (b, "20%", "b")):
-        title(ax, letter, f"{key}  /  Mixed M1 and M2 (Homer-CVSS)")
-        labels = ["New C", "New L", "All C", "All L", "M2 C", "M2 L"]
-        bars(ax, labels, [(p, [residual(row, key, end, p) for row in rows for end in (C, L)])
-                          for p in (MAIN, REACH, HOMER, "EPSS")])
-        ax.set_ylabel("Residual fraction")
-        ax.set_ylim(0, 1.46)
-        legend(ax, loc="upper center", fontsize=5.8, ncol=2)
+        title(ax, letter, f"{key}  /  CVSS − EPSS (pp)")
+        ax.grid(False)
+        for group, (model, design, name) in enumerate((
+                ("M1_new_0.002", "isolated", "New / I"), ("M1_new_0.002", "shared_transitive", "New / B"),
+                ("M1_all_0.002", "isolated", "All / I"), ("M1_all_0.002", "shared_transitive", "All / B"))):
+            epss, cvss = [one(arms, prior=prior, model=model, design=design)
+                          for prior in ("Pure-EPSS", "Pure-CVSS")]
+            ax.text(2*group+1, 5.18, name, ha="center", fontsize=6.2)
+            for j, endpoint in enumerate((C, L)):
+                x = 2*group+j
+                for i, policy in enumerate(PLANNERS):
+                    delta = 100*(residual(cvss, key, endpoint, policy)-residual(epss, key, endpoint, policy))
+                    color = BLUE if delta < 0 else RED
+                    ax.add_patch(Rectangle((x, 4-i), 1, 1, color=color, alpha=min(.85, abs(delta)/45), lw=0))
+                    ax.text(x+.5, 4.5-i, f"{delta:+.1f}", fontsize=5.8, ha="center", va="center",
+                            color="white" if abs(delta) > 29 else INK)
+            if group:
+                ax.axvline(2*group, color="white", lw=1.6)
+        ax.set(xlim=(0, 8), ylim=(0, 5.65))
+        ax.set_xticks(np.arange(8)+.5, ["C", "L"]*4)
+        ax.set_yticks(np.arange(5)+.5, PLANNERS[::-1], fontsize=5.9)
+        ax.tick_params(length=0)
     title(c, "c", "M1 window-new KEV  /  12 quarters")
     for j, design in enumerate(("Realized-120", "Realized-120 (1-Broker)")):
         quarters = d.baseline(design, "M1_new_0.002")["by_quarter"]
@@ -236,37 +250,32 @@ def external(d):
 def service(d):
     fig = figure(3.55)
     a, b, c, e = fig.subplots(2, 2).flat
-    title(a, "a", "Business loss  /  eight designs")
-    names = [*DESIGNS, "Boutique"]
-    for i, p in enumerate((MAIN, REACH, HOMER)):
-        for j, k in enumerate(("10%", "20%")):
-            x = [residual(d.design(n), k, L, p) for n in names]
-            y = np.arange(len(names)) + .22*(i-1)
-            a.scatter(x, y, s=14, color=COLORS[i], marker=MARKS[i], zorder=3,
-                      facecolors=COLORS[i] if not j else "white", lw=.85, label=p if not j else None)
-            if j:
-                a.hlines(y, x, [residual(d.design(n), "10%", L, p) for n in names], colors=COLORS[i], lw=.75)
-    a.set_yticks(range(len(names)), [DESIGNS.get(n, n) for n in names])
-    a.set_ylim(7.7, -3.9)
+    title(a, "a", "Enterprise-120  /  M3 loss")
+    primary = d.c1_c3["primary"]
+    policies = (MAIN, EXP, REACH)
+    rows = [one(primary, design=n, model="M3") for n in DESIGNS]
+    for i, p in enumerate(policies):
+        y = np.arange(len(rows)) + .26*(i-1)
+        start, end = [[residual(r, k, L, p) for r in rows] for k in ("10%", "20%")]
+        a.hlines(y, end, start, colors=COLORS[i], lw=.75)
+        for j, x in enumerate((start, end)):
+            a.scatter(x, y, s=11, edgecolors=COLORS[i], marker=MARKS[i], zorder=3,
+                      facecolors=COLORS[i] if not j else "white", lw=.8, label=p if not j else None)
+    a.set_yticks(range(len(rows)), DESIGNS.values())
+    a.set_ylim(6.7, -2.8)
     a.set_xlabel("Residual loss (solid 10%, open 20%)")
-    legend(a, loc="upper right", fontsize=5.8)
-    title(b, "b", "1-Broker  /  M2 (Homer-CVSS)")
-    for i, p in enumerate((MAIN, "VulRG-0.75", SEQ_ATTACK, REACH)):
-        r = d.design("shared_transitive", model="M2_cvss")
-        label = "VulRG-0.75 (λ=0.75)" if i == 1 else p
-        line(b, BUDGET[:9], r["trajectories"][p][L][:9], i, label)
-    b.set_xlabel("Patch budget (%)")
-    b.set_ylabel("Residual loss")
-    legend(b, fontsize=5.8)
-    title(c, "c", "2-Broker  /  budget dependence")
-    r = d.design("shared_two_brokers")["trajectories"]
-    c.axhline(0, color=INK, lw=.7)
-    for i, p in enumerate(("1-Hop", REACH)):
-        line(c, BUDGET, 100*(np.array(r[MAIN][L])-r[p][L]), i, f"VulRG-Seq − {p}", markevery=2)
-    budget(c)
-    c.set_ylabel("Loss diff. (pp)")
-    c.set_ylim(bottom=-23)
-    legend(c, loc="lower right", fontsize=5.9)
+    legend(a, loc="upper center", fontsize=5.8, ncol=3)
+    for ax, letter, design, model, subtitle in (
+            (b, "b", "shared_transitive", "M2_cvss", "1-Broker  /  M2 (Homer-CVSS)"),
+            (c, "c", "shared_two_brokers", "M3", "2-Broker  /  M3")):
+        title(ax, letter, subtitle)
+        row = one(primary, design=design, model=model)
+        for i, p in enumerate(policies):
+            line(ax, BUDGET[1:7], row["trajectories"][p][L][1:7], i, p)
+        ax.set_xticks(BUDGET[1:7])
+        ax.set_xlabel("Patch budget (%)")
+        ax.set_ylabel("Residual loss")
+        legend(ax, loc="upper right", fontsize=5.8)
     title(e, "d", "1-Hop SPOF  /  consumer fan-out")
     rows = [r for r in d.arch["fanout"] if r["mode"] == "instance" and r["model"] == "M3"]
     for i, p in enumerate([MAIN, "No-Dep", REACH]):
@@ -418,6 +427,10 @@ def breach(d):
     return fig
 
 
+def quartile_errors(rows, key):
+    return [[r[key]-r[key+"_q25"] for r in rows], [r[key+"_q75"]-r[key] for r in rows]]
+
+
 def scaling(d):
     fig = figure(2.25)
     g = fig.add_gridspec(1, 3, width_ratios=[1.05, .95, 1.25])
@@ -426,20 +439,24 @@ def scaling(d):
     rows = [r for r in d.scale if r["assets"] == 2000 and r["topology"] == "segmented_pods"
             and "ranking_s" in r]
     values = [r["ranking_s"] for r in rows]
-    a.barh(range(5), values, color=[RED, GOLD, SKY, GREEN, BLUE], height=.6)
+    a.barh(range(5), values, color=[RED, GOLD, SKY, GREEN, BLUE], height=.6,
+           xerr=quartile_errors(rows, "ranking_s"), error_kw=dict(ecolor=INK, capsize=2, lw=.85))
     a.set_yticks(range(5), [r["level"].replace("IncLocal+", "+").replace("Full-4Layer+Yen", "Full+Yen") for r in rows],
                  fontsize=6.0)
     a.invert_yaxis()
     a.set_xscale("log")
-    a.set_xlim(min(values)*.4, max(values)*11)
+    a.set_xlim(min(values)*.4, max(values)*18)
     for i, v in enumerate(values):
-        a.text(v*1.25, i, f"{v:.3g}", va="center", fontsize=6.0)
+        a.text(rows[i]["ranking_s_q75"]*1.25, i, f"{v:.3g}", va="center", fontsize=6.0)
     a.set_xlabel("Seconds (+ = IncLocal)")
     title(b, "b", "10 to 10,000 assets")
     for i, (level, metric, label) in enumerate([(RANK, "build_s", "Build"), (RANK, "ranking_s", "Rank"),
                                                ("Portfolio", "end_to_end_s", "20% plan")]):
         rows = [r for r in d.scale if r["level"] == level and r["topology"] == "segmented_pods"]
-        line(b, [r["assets"] for r in rows], [r[metric] for r in rows], i, label)
+        x, y = [r["assets"] for r in rows], [r[metric] for r in rows]
+        line(b, x, y, i, label)
+        b.errorbar(x, y, yerr=quartile_errors(rows, metric), fmt="none", ecolor=COLORS[i],
+                   capsize=2, capthick=.7, lw=.8, zorder=4)
     b.set(xscale="log", yscale="log", ylabel="Seconds", xlabel="Assets")
     b.set_xticks([10, 100, 1000, 10000], ["10", "100", "1k", "10k"])
     legend(b, loc="upper left", fontsize=5.8)
@@ -447,7 +464,8 @@ def scaling(d):
     rows = [one(d.scale, assets=n, topology=t, level="Portfolio") for n in (1000, 2000)
             for t in ("segmented_pods", "shared_chokepoint", "dense_mesh")]
     x = np.arange(6)
-    c.bar(x-.12, [r["end_to_end_s"] for r in rows], width=.44, color=BLUE)
+    c.bar(x-.12, [r["end_to_end_s"] for r in rows], width=.44, color=BLUE,
+          yerr=quartile_errors(rows, "end_to_end_s"), error_kw=dict(ecolor=INK, capsize=2, lw=.85))
     c.set(yscale="log", ylabel="20%-plan (s)")
     c.set_xticks(x, [f"{name}\n{n//1000}k" for n in (1000, 2000) for name in ("Pods", "Choke", "Mesh")])
     c.tick_params(axis="y", colors=BLUE)

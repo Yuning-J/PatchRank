@@ -24,8 +24,10 @@ MAIN_CONFIG = Config(
 )
 
 MAIN = DEFAULTS["planner"]
+EXP = "VulRG-Exp"
 SEQ = PROTOCOL["comparators"]["sequential_primary"]
 REACH, HOMER = SEQ[1], SEQ[-1]
+PLANNERS = (MAIN, EXP, SEQ[2], "Reachability-Seq", HOMER)
 C, L = PROTOCOL["endpoints"]
 AREA = "aurc_21pt"
 ENTERPRISE = "Enterprise-120"
@@ -57,8 +59,12 @@ class Data:
     def __init__(self, folder):
         def read(key):
             d = json.loads((folder / f"v5_{key}.json").read_text(encoding="utf-8"))
-            if (d["version"] != PROTOCOL["version"]
-                    or d["config"] != json.loads(json.dumps(asdict(MAIN_CONFIG)))
+            # Only the two optional exposure fields postdate the frozen archives.
+            config = {"exposure_conditioned_local": False, "assumed_breach_pi": 0.0} | d["config"]
+            if (type(config["exposure_conditioned_local"]) is not bool
+                    or type(config["assumed_breach_pi"]) not in (int, float)
+                    or d["version"] != PROTOCOL["version"]
+                    or config != json.loads(json.dumps(asdict(MAIN_CONFIG)))
                     or d["grid"] != PROTOCOL["budget_protocol"]["planning_grid_fractions"]):
                 raise ValueError(f"Inconsistent protocol for {key}")
             return d
@@ -69,8 +75,10 @@ class Data:
         self.arch = read("rq3_architecture")
         self.noise = read("rq4_noise_breach")
         self.front = read("r9_pareto_invariance")
-        self.scale = read("r6_scaling")["measurements"]
+        self.scaling = read("r6_scaling")
+        self.scale = self.scaling["measurements"]
         self.walk = read("walkthrough")
+        self.c1_c3 = read("c1_c3") if (folder / "v5_c1_c3.json").exists() else None
         self.grid = self.base["grid"]
 
     def baseline(self, inventory=ENTERPRISE, model="M3", mode="instance"):

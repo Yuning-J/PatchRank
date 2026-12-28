@@ -387,3 +387,113 @@ class FrozenProtocolTests(unittest.TestCase):
         self.assertLessEqual(max(len(u.edges) for u in ev120.routes.values()), 12)
         with self.assertRaisesRegex(ValueError, "exceeds 15"):
             _Union([tuple(range(16))], 1, strict_exact=True)
+
+
+class ExposureTests(unittest.TestCase):
+    def test_config_and_disconnected_assets(self):
+        self.assertRaisesRegex(ValueError, "Invalid model settings", replace, CONFIG, assumed_breach_pi=.25)
+        for invalid in (True, False, -0.1, 1.01, float("nan"), "0"):
+            with self.assertRaises(ValueError):
+                replace(CONFIG, assumed_breach_pi=invalid)
+        with self.assertRaises(ValueError):
+            replace(CONFIG, exposure_conditioned_local=1)
+        scenario = replace(load_named_scenario("NP-1"), links=())
+        cfg = replace(CONFIG, exposure_conditioned_local=True, criticality_threshold=1.)
+        model = RiskModel(scenario, cfg)
+        self.assertEqual(set(model.enet0.values()), {0.})
+        self.assertEqual(model.initial.host_total, 0.)
+        self.assertEqual(RiskModel(scenario, replace(cfg, assumed_breach_pi=1)).risks,
+                         RiskModel(scenario, CONFIG).risks)
+
+    def test_frozen_exposure_and_delivery(self):
+        from vulrg.scenario import can_remotely_disrupt
+        scenario = load_named_scenario("ES")
+        base = RiskModel(scenario, CONFIG)
+        cfg = replace(CONFIG, exposure_conditioned_local=True, criticality_threshold=.9, assumed_breach_pi=.25)
+        m = RiskModel(scenario, cfg)
+        self.assertLess(len(m.targets), len(scenario.assets))
+        self.assertEqual(m.enet0, base.initial.exposure)
+        self.assertEqual(m.risks, RiskModel(scenario, replace(cfg, remote_dos_reachability=True)).risks)
+        delivered = 0
+        for k, v in scenario.vulnerabilities.items():
+            mult = max(.25, m.enet0[v.asset])
+            if k not in m.exploit_values and can_remotely_disrupt(v):
+                delivered += m.r_ext[v.component] > mult
+                mult = max(mult, m.r_ext[v.component])
+            old = base.risks[k]
+            self.assertEqual(m.risks[k], replace(old, direct=old.direct*mult, indirect=old.indirect*mult,
+                             downstream=tuple((p, a, t*mult) for p, a, t in old.downstream)))
+        self.assertGreater(delivered, 0)
+        evaluator = IncrementalEvaluator(m)
+        for a in actions_for(scenario):
+            self.assertEqual(evaluator.apply(a.instances), m.full(evaluator.state.patched))
+
+    def test_prior_equivalence_and_ties(self):
+        from experiments.policies import order_for
+        scenario = load_named_scenario("ES")
+        cvss = RiskModel(scenario, replace(CONFIG, prior="Pure-CVSS"))
+        # A sealed EPSS inventory with identical numeric inputs must yield the same decisions.
+        clone = replace(scenario, vulnerabilities={k: replace(v, epss=v.cvss/10)
+                                                    for k, v in scenario.vulnerabilities.items()})
+        epss = RiskModel(clone, CONFIG)
+        a = actions_for(scenario)
+        budgets = list(range(len(a)+1))
+        self.assertEqual(reachability(cvss), reachability(epss))
+        self.assertEqual(reachability_schedule(cvss, a, budgets), reachability_schedule(epss, a, budgets))
+        self.assertEqual(order_for(cvss, a, "CVSS-Reachability"), order_for(epss, a, "EPSS-Topology"))
+        self.assertEqual(Planner(cvss, a).run(budgets, mix=1., attack=True, beam=False),
+                         Planner(epss, a).run(budgets, mix=1., attack=True, beam=False))
+        self.assertEqual(homer_hardening_schedules(scenario, a, budgets, atomic_mode="pure_cvss"),
+                         homer_hardening_schedules(clone, a, budgets))
+        self.assertEqual(HomerEvaluator(scenario, atomic_mode="pure_cvss").atomic,
+                         {k: v.cvss/10 for k, v in scenario.vulnerabilities.items()})
+
+    def test_frozen_archives(self):
+        from experiments.v5_config import Data, ROOT
+        from experiments.v5_c1_c3 import verify
+        folder = ROOT / "results"
+        if (folder / "v5_r1_r2_baselines.json").exists():
+            data = Data(folder)
+            self.assertEqual(data.grid, GRID)
+            if data.c1_c3 is not None:
+                self.assertEqual(verify(data.c1_c3, data), data.c1_c3["verification"])
+
+
+class ScalingTests(unittest.TestCase):
+    def test_repeat_summary(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from experiments import v5_scaling as scale
+        from experiments.v5_suite import write_payload
+        jobs = list(scale.jobs())
+        self.assertEqual(len(set(jobs)), 150)
+        self.assertEqual(len({j[:3] for j in jobs}), 30)
+        self.assertTrue(all(j[-1] in range(5) for j in jobs))
+        sample = scale.measure(10, "segmented_pods", scale.FAST)
+        self.assertEqual(len(sample["scores"]), sample["actions"])
+        with tempfile.TemporaryDirectory() as temp, patch.object(scale, "CACHE", Path(temp)), \
+                patch.object(scale, "jobs", return_value=jobs[:5]):
+            path = scale.sample_path(jobs[0])
+            self.assertTrue(path.parent.name.endswith("_r5"))
+            path.parent.mkdir()
+            for i, job in enumerate(jobs[:5]):
+                row = dict(sample, build_s=i+1, ranking_s=5-i, loadavg_1m=i)
+                scale.sample_path(job).write_text(json.dumps(row))
+            with patch.dict(scale.os.environ, {"OMP_NUM_THREADS": "3"}):
+                summary = scale.summary()
+            self.assertEqual(summary["median_loadavg_1m"], 2)
+            self.assertEqual(summary["max_loadavg_1m"], 4)
+            self.assertEqual(summary["blas_threads"], 3)
+            row, = summary["measurements"]
+            self.assertEqual(row["repeats"], 5)
+            self.assertEqual(row["max_error"], 0.)
+            self.assertEqual(row["ranking_s_samples"], [5, 4, 3, 2, 1])
+            for key in ("build_s", "ranking_s"):
+                self.assertEqual([row[key+s] for s in ("", "_q25", "_q75", "_iqr")], [3, 2, 4, 2])
+            output = Path(temp) / "custom.json"
+            write_payload("r6_scaling", summary, output=output)
+            payload = json.loads(output.read_text())
+            self.assertEqual(payload["grid"], GRID)
+            self.assertEqual(payload["seeds"], [5419])
+            self.assertEqual(payload["measurements"], [row])

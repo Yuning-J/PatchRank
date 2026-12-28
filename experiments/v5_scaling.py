@@ -1,12 +1,23 @@
 """Fresh interpreter measurements for the frozen index and planner."""
+import os
+
+for variable in ("OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(variable, "1")
+
+import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 import multiprocessing as mp
 from pathlib import Path
 import platform
 import resource
+import subprocess
 import sys
 from time import perf_counter
+
+ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, ""):
+    sys.path.insert(0, str(ROOT))
 
 import numpy as np
 import scipy.sparse
@@ -20,7 +31,6 @@ LEVELS = {"Full-4Layer+Yen": None, "IncLocal+NoCertNoMemo": (False, False),
           "IncLocal+MemoOnly": (False, True), "IncLocal+CertOnly": (True, False),
           "IncLocal+Cert+Memo": (True, True)}
 FAST = "IncLocal+Cert+Memo"
-ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "results/.v5"
 
 
@@ -45,6 +55,8 @@ def measure(size, name, level):
     actions = actions_for(scenario)
     row = dict(assets=size, topology=name, level=level, build_s=build, actions=len(actions),
                links=len(scenario.links), cache_size=model._cached_paths.cache_info().maxsize)
+    if hasattr(os, "getloadavg"):
+        row["loadavg_1m"] = os.getloadavg()[0]
     start = perf_counter()
     if level == "Portfolio":
         budget = len(actions) // 5
@@ -74,21 +86,18 @@ def jobs():
         for name in names:
             levels = list(LEVELS) if n == 2000 and name == "segmented_pods" else [FAST]
             for level in levels + ["Portfolio"]:
-                repeats = 3 if n <= 1000 else 2 if n == 2000 else 1
-                if level in ("Full-4Layer+Yen", "IncLocal+NoCertNoMemo"):
-                    repeats = 1
-                for i in range(repeats):
+                for i in range(5):
                     yield n, name, level, i
 
 
 def sample_path(job):
-    return CACHE / PROTOCOL["version"] / ("scale_" + "_".join(map(str, job)) + ".json")
+    return CACHE / (PROTOCOL["version"] + "_r5") / ("scale_" + "_".join(map(str, job)) + ".json")
 
 
 def run(workers=1, resume=False, subset=None):
     if workers != 1:
         raise ValueError("Timing requires a single worker")
-    (CACHE / PROTOCOL["version"]).mkdir(parents=True, exist_ok=True)
+    (CACHE / (PROTOCOL["version"] + "_r5")).mkdir(parents=True, exist_ok=True)
     tasks = [j for j in jobs() if (subset is None or subset(j)) and
              not (resume and sample_path(j).exists())]
     with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"),
@@ -97,14 +106,52 @@ def run(workers=1, resume=False, subset=None):
         for future in as_completed(pending):
             job = pending[future]
             row = future.result()
-            sample_path(job).write_text(json.dumps(row, allow_nan=False))
+            path = sample_path(job)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(row, allow_nan=False))
+            tmp.replace(path)
             print(job, row.get("ranking_s", row.get("selection_s")), flush=True)
+
+
+def _sysctl(name):
+    try:
+        return subprocess.check_output(["sysctl", "-n", name], text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def hardware():
+    system = platform.system()
+    brand, cores, memory = None, None, None
+    if system == "Darwin":
+        brand = _sysctl("machdep.cpu.brand_string")
+        cores = _sysctl("hw.ncpu")
+        memory = _sysctl("hw.memsize")
+    elif system == "Linux":
+        try:
+            with Path("/proc/cpuinfo").open() as cpu:
+                brand = next((line.partition(":")[2].strip() for line in cpu if line.startswith("model name")), None)
+        except OSError:
+            pass
+    if not memory:
+        try:
+            memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, ValueError, AttributeError):
+            pass
+    return dict(cpu_brand=brand or platform.processor() or platform.machine(), cpu_cores=int(cores or os.cpu_count() or 1),
+                ram_gib=int(memory) / 2**30 if memory and int(memory) > 0 else None,
+                os_version=platform.mac_ver()[0] if system == "Darwin" else platform.release(),
+                machine=platform.machine(), system=system, python=platform.python_version(),
+                blas_threads=int(os.environ.get("OMP_NUM_THREADS", "1")))
 
 
 def summary():
     groups = {}
+    loads = []
     for job in jobs():
         row = json.loads(sample_path(job).read_text())
+        if "loadavg_1m" in row:
+            loads.append(row.pop("loadavg_1m"))
         if "scores" in row:
             ref = json.loads(sample_path((*job[:2], FAST, 0)).read_text())
             error = np.max(np.abs(np.subtract(row.pop("scores"), ref["scores"])))
@@ -120,7 +167,28 @@ def summary():
                 values = [r[key] for r in rows]
                 result[key] = float(np.median(values)) if key.endswith("_s") else max(values)
                 result[key + "_samples"] = values
+                if key.endswith("_s"):
+                    q25, q75 = np.percentile(values, [25, 75])
+                    result[key + "_q25"] = float(q25)
+                    result[key + "_q75"] = float(q75)
+                    result[key + "_iqr"] = float(q75 - q25)
         output.append(result)
-    return dict(machine=platform.machine(), system=platform.system(), python=platform.python_version(),
+    return dict(**hardware(), median_loadavg_1m=float(np.median(loads)) if loads else None,
+                max_loadavg_1m=max(loads, default=None),
                 seed=5419, mode="instance", workers=1, statistics="Median seconds, maximum RSS and ranking error",
                 measurements=output)
+
+
+def main():
+    from experiments.v5_suite import write_payload
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--output", type=Path, default=ROOT / "results/v5_r6_scaling.json")
+    args = parser.parse_args()
+    run(resume=args.resume)
+    write_payload("r6_scaling", summary(), output=args.output)
+
+
+if __name__ == "__main__":
+    main()

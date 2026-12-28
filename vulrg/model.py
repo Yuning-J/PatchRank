@@ -48,8 +48,14 @@ class Config:
 
     planner_edge_floor: float | None = None
     edge_bundle_cap: int | None = None
+    exposure_conditioned_local: bool = False
+    assumed_breach_pi: float = 0.0
 
     def __post_init__(self):
+        if (type(self.exposure_conditioned_local) is not bool
+                or type(self.assumed_breach_pi) not in (int, float)
+                or not 0 <= self.assumed_breach_pi <= 1):
+            raise ValueError("Invalid exposure conditioning settings")
         floor, cap = self.planner_edge_floor, self.edge_bundle_cap
         if floor is not None and (type(floor) not in (int, float) or not 0 <= floor <= .15):
             raise ValueError("Invalid planner edge floor")
@@ -60,7 +66,8 @@ class Config:
             if (len(weights) != length or not all(0 <= w <= 1 for w in weights)
                     or not math.isclose(math.fsum(weights), 1, abs_tol=1e-12)):
                 raise ValueError("Weights must be nonnegative and sum to one")
-        if (self.prior not in PRIORS or not 0 < self.component_floor <= 1
+        if ((self.assumed_breach_pi > 0 and not self.exposure_conditioned_local)
+                or self.prior not in PRIORS or not 0 < self.component_floor <= 1
                 or not all(0 <= x <= 1 for x in (self.propagation_threshold, self.criticality_threshold,
                                                  self.network_mix, self.scope_bonus,
                                                  self.availability_weight,
@@ -301,21 +308,7 @@ class RiskModel:
         self.ancestral_targets = {}
         reachable = nx.descendants(self.network_graph, EXT) | {EXT}
         for target in self.targets:
-            # Build the induced graph backwards so a shared external source
-            # need never rescan every pod's entry for each target.
-            incoming = self.incoming
-            adjacency = {target: []}
-            pending = [target] if target in reachable else []
-            while pending:
-                node = pending.pop()
-                for source, _ in incoming.get(node, ()):
-                    if source not in reachable or source == target:
-                        continue
-                    if source not in adjacency:
-                        adjacency[source] = []
-                        pending.append(source)
-                    adjacency[source].append(node)
-            local = {node: tuple(sorted(adjacency[node])) for node in sorted(adjacency)}
+            local = self._ancestor_graph(target, reachable)
             self.target_graphs[target] = local
             edges = tuple((u, v) for u, neighbors in local.items() for v in neighbors)
             self.target_edges[target] = edges
@@ -347,7 +340,21 @@ class RiskModel:
                     self.forwarding_weights[pair] = -math.log(self.edge_probability(edge, 1.0))
         self.phi = 1.0
         baseline = self.full(())
-        if config.remote_dos_reachability:
+        if config.exposure_conditioned_local:
+            self.enet0 = dict(baseline.exposure)
+            for asset in scenario.assets.keys() - self.enet0.keys():
+                graph = self._ancestor_graph(asset, reachable)
+                weights = {(u, v): (baseline.weights if v == asset else baseline.transit_weights)[u, v]
+                           for u, neighbors in graph.items() for v in neighbors}
+                self.enet0[asset] = noisy_or(yen(graph, weights, EXT, asset, config.k))
+            self.r_ext = self._external_delivery()
+            for key, vuln in scenario.vulnerabilities.items():
+                mult = max(self.enet0[vuln.asset], float(config.assumed_breach_pi))
+                if key not in self.exploit_values and can_remotely_disrupt(vuln):
+                    mult = max(mult, self.r_ext[vuln.component])
+                self._scale_local(key, mult)
+            baseline = self.full(())
+        elif config.remote_dos_reachability:
             self.r_ext = self._external_delivery()
             self._weight_remote_disruptions(self._baseline_scale(baseline))
             baseline = self.full(())
@@ -355,6 +362,23 @@ class RiskModel:
         self.initial = self._state(baseline.patched, baseline.hosts, baseline.exploits,
                                    baseline.weights, baseline.paths, baseline.exposure,
                                    baseline.transit_weights)
+
+    def _ancestor_graph(self, target, reachable):
+        # Build the induced graph backwards so a shared external source
+        # need never rescan every pod's entry for each target.
+        incoming = self.incoming
+        adjacency = {target: []}
+        pending = [target] if target in reachable else []
+        while pending:
+            node = pending.pop()
+            for source, _ in incoming.get(node, ()):
+                if source not in reachable or source == target:
+                    continue
+                if source not in adjacency:
+                    adjacency[source] = []
+                    pending.append(source)
+                adjacency[source].append(node)
+        return {node: tuple(sorted(adjacency[node])) for node in sorted(adjacency)}
 
     def _baseline_scale(self, state):
         if self.config.phi_mode == "unit" or state.network <= 0:
@@ -395,12 +419,15 @@ class RiskModel:
             if key in self.exploit_values or not can_remotely_disrupt(vuln):
                 continue
             mult = 1.0 + phi0 * self.r_ext[vuln.component]
-            if mult != 1.0:
-                risk = self.risks[key]
-                downstream = tuple((path, attenuation, term * mult)
-                                   for path, attenuation, term in risk.downstream)
-                self.risks[key] = replace(risk, direct=risk.direct * mult, indirect=risk.indirect * mult,
-                                          downstream=downstream)
+            self._scale_local(key, mult)
+
+    def _scale_local(self, key, mult):
+        if mult != 1.0:
+            risk = self.risks[key]
+            downstream = tuple((path, attenuation, term * mult)
+                               for path, attenuation, term in risk.downstream)
+            self.risks[key] = replace(risk, direct=risk.direct * mult, indirect=risk.indirect * mult,
+                                      downstream=downstream)
 
     def _instance_risks(self):
         config, scenario = self.config, self.scenario

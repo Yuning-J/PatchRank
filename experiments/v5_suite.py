@@ -169,11 +169,10 @@ def partial_rank(x, y, cost):
     return float(np.corrcoef(residual.T)[0, 1])
 
 
-def alignment(planner, actions, budgets, metrics, seed):
+def alignment(planner, actions, budgets, metrics, seed, count=DIAG["R5_fixed_cost_random_portfolios"]):
     result = []
     for index in (2, 4):
-        portfolios = fixed_portfolios(actions, budgets[index], DIAG["R5_fixed_cost_random_portfolios"],
-                                      seed + 100 * index)
+        portfolios = fixed_portfolios(actions, budgets[index], count, seed + 100 * index)
         costs = list(map(_cost, portfolios))
         if set(costs) != {budgets[index]}:
             raise ArithmeticError("Incorrect expenditure")
@@ -573,13 +572,14 @@ def combined():
     return baseline, factors, align, pareto
 
 
-def write_payload(name, payload):
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+def write_payload(name, payload, *, output=None):
+    path = output or OUTPUT / f"v5_{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     metadata = dict(protocol=PROTOCOL["protocol_id"], version=PROTOCOL["version"],
                     prior=CONFIG.prior, config=asdict(CONFIG), grid=GRID,
                     seeds=list(SEEDS) if name != "r6_scaling" else [5419])
     text = json.dumps(metadata | payload, indent=2, allow_nan=False) + "\n"
-    (OUTPUT / f"v5_{name}.json").write_text(text, encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
 
 
 def consolidate():

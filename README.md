@@ -1,6 +1,8 @@
-# PatchRank
+# VulRG
 
-PatchRank turns a dated software inventory into a patch plan that fits a maintenance budget. Each recommendation shows how much risk it removes locally, which downstream services benefit through functional dependencies, and which network communication routes change.
+**When Does Dependency-Aware Patch Planning Pay Off? Exact Incremental Evaluation of Sequential Hardening under Budget**
+
+VulRG evaluates patch portfolios against both network compromise and service outages. On isolated pods, network cuts limit compromise. In simulation and path-union evaluation, tracing shared services reduces business loss at 5% to 10% budgets. The 1-Broker design shows this benefit under both EPSS and CVSS. Weighting local effects by unpatched exposure closes the 20% loss gap to reachability on primary and held-out networks while retaining tight-budget gains on non-redundant shared services. At 10%, this weighting can increase loss on replica pools. In quarterly Realized-KEV cohorts, EPSS favors the active backlog while CVSS reduces post-cutoff loss.
 
 [![arXiv 2502.11143](https://img.shields.io/badge/arXiv-2502.11143-b31b1b)](https://arxiv.org/abs/2502.11143)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0072B2)](pyproject.toml)
@@ -99,7 +101,14 @@ pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python experiments/v5_walkthrough.py
 python experiments/v5_suite.py --workers 6 --timing-workers 1
-python experiments/v5_arch_noise.py --workers 6
+python experiments/v5_c1_c3.py --workers 6
+python experiments/v5_figures.py
+```
+
+The suite includes the architecture and timing runs. The matched comparison step writes `v5_c1_c3.json` for two priors, four sequential planners and the VulRG-Exp ablation. To refresh only the timing archive and its plots, run the following commands.
+
+```sh
+python experiments/v5_scaling.py
 python experiments/v5_figures.py
 ```
 
@@ -110,13 +119,13 @@ python experiments/v5_figures.py
 | RQ2: External Outcomes & Alignment | 12 quarterly mixed cohorts (2023-2025), seed-cluster plus positive-CVE jackknife inference, exact Homer path unions with primary CVSS probabilities, and 500-portfolio fixed-cost Spearman alignment (`v5_r5_alignment.json`) | M1, M2, M3 |
 | RQ3: Service Architecture & Depth | Matched 24-consumer `1-Hop SPOF`, `1-Broker`, `2-Broker`, `4-Replica HA` (ideal and correlated failover faults), provider arc omission, transfer misspecification, and Online Boutique (`v5_rq3_architecture.json`) | M2, M3 |
 | RQ4: Pareto, Invariance & Noise | Sequential `lambda` frontier, `+60/+120` disconnected-host invariance, pod-connected local-only drift, internal assumed breach, and `0%-30%` link/foothold error breakevens (`v5_r9_pareto_invariance.json`, `v5_rq4_noise_breach.json`) | M1, M2, M3 |
-| RQ5: Five-Level Runtime Scaling | Single-worker 5-level attribution at 2,000 assets, scaling from 10 to 10,000 assets, and `shared_chokepoint` / `dense_mesh` stress tests (`v5_r6_scaling.json`) | Exact incremental evaluator |
+| RQ5: Five-Level Runtime Scaling | Median [IQR] over 150 fresh processes (five repeats per configuration), single-worker attribution at 2,000 assets, scaling from 10 to 10,000 assets, and `shared_chokepoint` / `dense_mesh` stress tests (`v5_r6_scaling.json`) | Exact incremental evaluator |
 
 Note: `EPSS-Reachability-Seq` and `EPSS-Reachability-Static` weight archived EPSS by analytical shortest-path reachability rather than a proprietary neural-logic model. `Homer-Hardening-Seq` (`experiments/homer_mulval.py`) implements exact Boolean conjunctive simple-path union evaluation and greedy sequential hardening following Homer et al. (2013).
 
-## Background & Relationship to the arXiv:2502.11143 Paper
+## Background & Relationship to the Original Preprint
 
-PatchRank builds on the dual-graph vulnerability prioritization line introduced in [*VulRG: Multi-Level Explainable Vulnerability Patch Ranking for Complex Systems Using Graphs*](https://arxiv.org/abs/2502.11143) (the Python package retains the `vulrg` import name for compatibility).
+VulRG extends the dual-graph vulnerability prioritization line introduced in [*VulRG: Multi-Level Explainable Vulnerability Patch Ranking for Complex Systems Using Graphs*](https://arxiv.org/abs/2502.11143) (the Python package retains the `vulrg` import name for compatibility).
 
 Compared with the initial static per-finding preprint, this codebase adds forwarding-aware transit semantics (`f_e in {0, 1}`), service-gated foothold eligibility, bounded cross-host availability cascades with replica failover groups, connected-asset baseline scaling with exact disconnected-host invariance, a guarded sequential portfolio planner (`Pair / m-way x Beam`), an exact route-skipping incremental evaluator, an exact threshold-knapsack fixed-budget reference solver, and multi-outcome evaluation across external Realized-KEV cohorts and exact Homer path unions.
 
@@ -135,4 +144,4 @@ Compared with the initial static per-finding preprint, this codebase adds forwar
 
 ## License
 
-PatchRank is available under the [MIT License](LICENSE).
+VulRG is available under the [MIT License](LICENSE).

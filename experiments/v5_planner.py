@@ -11,6 +11,7 @@ import networkx as nx
 
 from vulrg.optimizer import (BEAM_WIDTH, CANDIDATE_CAP, EXHAUSTIVE_INVENTORY, TAIL_BEAM_BUDGET,
                               _cost, _patches, clearing_prefixes, ordered_extend)
+from vulrg.priors import likelihood
 from vulrg.scenario import EXT
 
 
@@ -23,13 +24,14 @@ def ordered(order, budgets):
     return plans
 
 
-def reachability(model, patched=()):
-    """Recompute EPSS shortest-path influence with distinct terminal and transit weights."""
+def reachability(model, patched=(), prior=None):
+    """Recompute prior-weighted shortest-path influence with distinct terminal and transit weights."""
     from math import log, inf
+    prior_name = prior or getattr(getattr(model, "config", None), "prior", "Pure-EPSS")
     g = model.network_graph.copy()
     for pair, link in model.links.items():
         v = model.scenario.vulnerabilities
-        signal = max((v[k].epss or 0. for k in model.edge_instances[pair] if k not in patched), default=0.)
+        signal = max((likelihood(v[k], prior_name) for k in model.edge_instances[pair] if k not in patched), default=0.)
         access = link.access * link.mitigation
         end = -log(max(1e-6, access * max(signal, model.edge_floor(link))))
         g.edges[pair].update(end=end, weight=-log(max(1e-6, access)) if pair in model.forwarding_weights else end)
@@ -48,14 +50,15 @@ def reachability(model, patched=()):
     return influence
 
 
-def reachability_schedule(model, actions, budgets, initial=()):
+def reachability_schedule(model, actions, budgets, initial=(), prior=None):
     """Refresh influence only in the communication block changed by the previous action."""
+    prior_name = prior or getattr(getattr(model, "config", None), "prior", "Pure-EPSS")
     graph = model.network_graph.copy()
     graph.remove_node(EXT)
     blocks = list(nx.weakly_connected_components(graph))
     owner = {a: i for i, block in enumerate(blocks) for a in block}
     vs = model.scenario.vulnerabilities
-    scores = {a: fsum(vs[k].epss or 0. for k in a.instances) / a.cost for a in actions}
+    scores = {a: fsum(likelihood(vs[k], prior_name) for k in a.instances) / a.cost for a in actions}
     assets = {a: vs[next(iter(a.instances))].asset for a in actions}
     edges = [[] for _ in blocks]
     for pair in model.links:
@@ -76,7 +79,7 @@ def reachability_schedule(model, actions, budgets, initial=()):
                               targets=[t for t in model.targets if t in blocks[i]],
                               criticality=model.criticality,
                               scenario=SimpleNamespace(assets=blocks[i], vulnerabilities=vs))
-        influence.update(reachability(sub, patched))
+        influence.update(reachability(sub, patched, prior=prior_name))
 
     for i in range(len(blocks)):
         refresh(i)
@@ -176,7 +179,7 @@ class Planner:
         self.bits = {a: 1 << i for i, a in enumerate(self.actions)}
         self.costs = [a.cost for a in self.actions]
         self.mix = model.config.network_mix
-        self.tie = [fsum(model.scenario.vulnerabilities[k].epss or 0 for k in a.instances) / a.cost
+        self.tie = [fsum(model.risks[k].el for k in a.instances) / a.cost
                     for a in self.actions]
         owner = {k: b for a, b in self.bits.items() for k in a.instances}
         choices = {}

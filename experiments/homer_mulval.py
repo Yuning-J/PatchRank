@@ -72,10 +72,11 @@ class HomerEvaluator:
         if not all(0 <= p <= 1 for p in (failover_failure_prob, common_cause_prob)):
             raise ValueError("Invalid replica fault probability")
         self.pool_fault = 1 - (1 - failover_failure_prob) * (1 - common_cause_prob)
-        if atomic_mode not in ("epss", "cvss_expl"):
+        if atomic_mode not in ("epss", "cvss_expl", "pure_cvss"):
             raise ValueError("Invalid atomic mode")
         self.scenario = scenario
         self.atomic = {k: (v.epss or 0.) if atomic_mode == "epss" else
+                       v.cvss / 10. if atomic_mode == "pure_cvss" else
                        min(1., (v.exploitability if v.exploitability is not None else 1.5) / 3.9)
                        for k, v in scenario.vulnerabilities.items()}
         self.critical = tuple(a.id for a in scenario.assets.values() if a.biz_level >= 5)
@@ -233,7 +234,7 @@ def homer_hardening_schedules(scenario, actions, budgets, *, atomic_mode="epss",
         edges = {i for k in keys for _, i in evaluator.affected.get(k, ()) if i in affected}
         targets = sorted(set().union(*(affected[i] for i in edges)))
         cost = sum(a.cost for a in step)
-        tie = fsum(scenario.vulnerabilities[k].epss or 0. for k in keys) / cost
+        tie = fsum(evaluator.atomic[k] for k in keys) / cost
         records.append((step, keys, edges, targets, cost, tie))
     selected, patches, result = [], set(), []
     spent = 0

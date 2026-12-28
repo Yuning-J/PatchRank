@@ -25,12 +25,12 @@ def _environmental(vuln, biz_level):
     return min(10., raw_impact + (vuln.exploitability or 0)) / 10
 
 
-def _ep_ss_topology(model):
-    """Deterministic EPSS-weighted shortest-path reachability baseline motivated by ILLATION."""
+def _ep_ss_topology(model, prior="Pure-EPSS"):
+    """Deterministic prior-weighted shortest-path reachability baseline motivated by ILLATION."""
     graph = model.network_graph.copy()
     forwarding = getattr(model.config, "respect_forwarding", True)
     for (u, v), edge in model.links.items():
-        signal = max((model.scenario.vulnerabilities[key].epss or 0
+        signal = max((likelihood(model.scenario.vulnerabilities[key], prior)
                       for key in model.edge_instances[u, v]), default=0)
         factor = max(model.edge_floor(edge), signal)
         base = edge.access * edge.mitigation
@@ -74,9 +74,10 @@ def order_for(model, actions, policy):
             node = {key: likelihood(v, "Two-tier") for key, v in vulns.items()}
         elif policy == "CVSS-Env":
             node = {key: _environmental(v, model.scenario.assets[v.asset].biz_level) for key, v in vulns.items()}
-        elif policy == "EPSS-Topology":
-            influence = _ep_ss_topology(model)
-            node = {key: (v.epss or 0) * influence[v.asset] for key, v in vulns.items()}
+        elif policy in ("EPSS-Topology", "CVSS-Reachability"):
+            prior = "Pure-EPSS" if policy == "EPSS-Topology" else "Pure-CVSS"
+            influence = _ep_ss_topology(model, prior)
+            node = {key: likelihood(v, prior) * influence[v.asset] for key, v in vulns.items()}
         elif policy == "Prior-Only":
             node = {key: risk.el for key, risk in model.risks.items()}
         else:
