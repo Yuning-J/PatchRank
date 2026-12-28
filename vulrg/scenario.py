@@ -56,7 +56,7 @@ class Vulnerability:
     foothold: bool | None = None
 
 
-FOOTHOLD_MODES = ("annotated", "cvss_ci", "legacy_av")
+FOOTHOLD_MODES = ("annotated", "cvss_ci", "legacy_av", "ssvc")
 
 
 def is_pure_dos_vector(cvss_vector: str | None) -> bool:
@@ -68,6 +68,8 @@ def can_gain_foothold(vuln: Vulnerability, mode: str = "annotated") -> bool:
         raise ValueError(f"Unknown foothold mode: {mode}")
     if vuln.av not in ("N", "A"):
         return False
+    if mode == "ssvc":
+        return bool(vuln.foothold)
     if mode == "legacy_av":
         return True
     if is_pure_dos_vector(vuln.cvss_vector):

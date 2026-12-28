@@ -67,7 +67,8 @@ class _Union:
 
 class HomerEvaluator:
     def __init__(self, scenario, *, atomic_mode="epss", respect_forwarding=True,
-                 failover_failure_prob=0., common_cause_prob=0., strict_exact=False):
+                 failover_failure_prob=0., common_cause_prob=0., strict_exact=False, transfer_rates=None):
+        self.transfer_rates = transfer_rates
         if not all(0 <= p <= 1 for p in (failover_failure_prob, common_cause_prob)):
             raise ValueError("Invalid replica fault probability")
         self.pool_fault = 1 - (1 - failover_failure_prob) * (1 - common_cause_prob)
@@ -191,8 +192,9 @@ class HomerEvaluator:
         for _ in range(3):
             following = initial.copy()
             groups = {}
-            for d in s.dependencies:
-                fail = d.tau * d.mitigation * (1 - survival[d.prerequisite])
+            for i, d in enumerate(s.dependencies):
+                tau = d.tau if self.transfer_rates is None else self.transfer_rates[i]
+                fail = tau * d.mitigation * (1 - survival[d.prerequisite])
                 c = d.dependent
                 if d.redundancy_group is None:
                     following[c] = following[c] * (1 - fail)
@@ -213,9 +215,9 @@ class HomerEvaluator:
         return np.column_stack((critical, loss))
 
 
-def homer_hardening_schedules(scenario, actions, budgets, *, atomic_mode="epss", prefix=()):
+def homer_hardening_schedules(scenario, actions, budgets, *, atomic_mode="epss", prefix=(), strict_exact=False):
     """Greedy critical endpoint reduction using network information alone."""
-    evaluator = HomerEvaluator(scenario, atomic_mode=atomic_mode)
+    evaluator = HomerEvaluator(scenario, atomic_mode=atomic_mode, strict_exact=strict_exact)
     owner = {k: a for a in actions for k in a.instances}
     pairs = {tuple(sorted((owner[x], owner[y]), key=lambda a: a.id))
              for keys in evaluator.exposed for x, y in combinations(keys, 2)

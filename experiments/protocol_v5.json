@@ -1,7 +1,7 @@
 {
   "protocol_id": "vulrg-evaluation-protocol-v5",
-  "version": "5.1.0",
-  "note": "Locked evaluation protocol governing baseline alignment, external outcome models, planner factorial decomposition, and statistical testing. Historical 2023-2026 archives were previously observed at aggregate level in chronological replay studies; this file locks a single uniform configuration across all runs without post-hoc variant selection.",
+  "version": "5.2.0",
+  "note": "Versioned evaluation protocol for matched planners, external outcomes and statistical tests. Historical archives were previously observed at aggregate level in chronological replay studies.",
   "locked_default_model": {
     "prior": "Pure-EPSS",
     "phi_mode": "connected",
@@ -14,15 +14,43 @@
     "yen_k_paths": 5,
     "respect_forwarding": true,
     "foothold_mode": "service_gated",
-    "downtime_in_objective": false
+    "downtime_in_objective": false,
+    "planner_edge_floor": null,
+    "edge_bundle_cap": null
   },
   "budget_protocol": {
     "planning_grid_fractions": [
-      0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45,
-      0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.0
+      0.0,
+      0.05,
+      0.1,
+      0.15,
+      0.2,
+      0.25,
+      0.3,
+      0.35,
+      0.4,
+      0.45,
+      0.5,
+      0.55,
+      0.6,
+      0.65,
+      0.7,
+      0.75,
+      0.8,
+      0.85,
+      0.9,
+      0.95,
+      1.0
     ],
-    "primary_report_fractions_multi_system": [0.05, 0.10, 0.20],
-    "primary_report_fractions_small_case": [0.10, 0.20],
+    "primary_report_fractions_multi_system": [
+      0.05,
+      0.1,
+      0.2
+    ],
+    "primary_report_fractions_small_case": [
+      0.1,
+      0.2
+    ],
     "secondary_summary": "aurc_21pt",
     "infeasible_checkpoint_rule": "Mark checkpoint N/A and exclude from point tests whenever floor(fraction * total_cost) < min_action_cost"
   },
@@ -32,20 +60,54 @@
   ],
   "outcome_models": {
     "M1_realized_kev": {
-      "description": "External realized CISA KEV exploitation on enterprise/perimeter/ICS product CVE cohorts (2023, 2024, 2025), with CVE-level shared realization Y_cve across hosts.",
-      "cohorts": ["2023", "2024", "2025"],
-      "primary_slice": "snapshot_t0_shared_kev_prefix_and_pure_epss",
-      "prospective_sensitivity_slice": "strict_pre_kev_disclosure_signals",
-      "background_unreported_rates": [0.0, 0.002, 0.005],
-      "systems_per_cohort": 20
-    },
-    "M2_homer_mulval": {
-      "description": "Exact Boolean/Shannon union probability over acyclic simple attack paths following Homer et al. (2013) [10] with atomic per-CVE EPSS probabilities (plus NVD exploitability/3.9 sensitivity) and downstream dependency outage propagation. Homer-Hardening-Seq is marked as self-evaluating on M2 critical_compromise.",
-      "atomic_probability_modes": ["epss", "cvss_expl"]
+      "description": "Mixed backlog and fresh disclosures. Only day-sealed EPSS and CVSS signals are visible. KEV prefix is supplemental.",
+      "cohorts": [
+        "2023-Q1",
+        "2023-Q2",
+        "2023-Q3",
+        "2023-Q4",
+        "2024-Q1",
+        "2024-Q2",
+        "2024-Q3",
+        "2024-Q4",
+        "2025-Q1",
+        "2025-Q2",
+        "2025-Q3",
+        "2025-Q4"
+      ],
+      "systems_per_cohort": 20,
+      "placement_reps": 3,
+      "primary_slice": "kev_new_365d",
+      "background_unreported_rates": [
+        0.002,
+        0.0
+      ],
+      "architectures": [
+        "isolated",
+        "shared_transitive"
+      ],
+      "mode": "instance",
+      "trials": 2000,
+      "secondary_slice": "kev_all_365d",
+      "primary_p_bg": 0.002,
+      "nonkev_complete_through": "2024-12-10",
+      "foothold_sensitivity": [
+        "CVSS FH",
+        "SSVC-Total FH",
+        "Legacy-AV-Foothold"
+      ]
     },
     "M3_sim_ref": {
       "description": "Reference common-random-numbers stochastic simulator (5,000 trials per system).",
       "trials": 5000
+    },
+    "M2_homer_path_union": {
+      "description": "Exact Boolean/Shannon path-union probability on G_N following Homer et al. (2013), without running external MulVAL Datalog. Homer hardening self-evaluates on EPSS critical compromise.",
+      "primary_atomic_mode": "cvss_expl",
+      "atomic_probability_modes": [
+        "cvss_expl",
+        "epss"
+      ]
     }
   },
   "comparators": {
@@ -72,24 +134,155 @@
     ]
   },
   "planner_factorial_R3": [
-    {"name": "Static", "sequential": false, "synergy": false, "guard": false},
-    {"name": "Seq-Greedy", "sequential": true, "synergy": false, "guard": false},
-    {"name": "Seq+Beam", "sequential": true, "synergy": false, "guard": true},
-    {"name": "Seq+Pair", "sequential": true, "synergy": true, "guard": false},
-    {"name": "Seq+Pair+Beam", "sequential": true, "synergy": true, "guard": true}
+    {
+      "name": "Static",
+      "sequential": false,
+      "synergy": false,
+      "guard": false
+    },
+    {
+      "name": "Seq-Greedy",
+      "sequential": true,
+      "synergy": false,
+      "guard": false
+    },
+    {
+      "name": "Seq+Beam",
+      "sequential": true,
+      "synergy": false,
+      "guard": true
+    },
+    {
+      "name": "Seq+Pair",
+      "sequential": true,
+      "synergy": true,
+      "guard": false,
+      "edge_bundle_cap": 2
+    },
+    {
+      "name": "Seq+Pair+Beam",
+      "sequential": true,
+      "synergy": true,
+      "guard": true,
+      "edge_bundle_cap": 2
+    },
+    {
+      "name": "Seq+mWay",
+      "sequential": true,
+      "synergy": true,
+      "guard": false,
+      "edge_bundle_cap": null
+    },
+    {
+      "name": "Seq+mWay+Beam",
+      "sequential": true,
+      "synergy": true,
+      "guard": true,
+      "edge_bundle_cap": null
+    }
   ],
   "statistical_inference": {
     "bootstrap_draws": 10000,
     "pvalue_estimator": "two_sided_phipson_smyth_plus_one",
     "multiplicity_correction": "holm_bonferroni",
     "primary_holm_family": "Enterprise-120 and M1_realized_kev at 10% and 20% budgets across sequential_primary comparators (4 comparators x 2 endpoints = 8 hypotheses per budget/model)",
-    "single_system_case_studies": ["ES", "NP-1", "NP-1a", "NP-1b", "NP-2", "SCADA", "Boutique"],
-    "supplement_only_trivial_graph": ["OpenPLC"]
+    "single_system_case_studies": [
+      "ES",
+      "NP-1",
+      "NP-1a",
+      "NP-1b",
+      "NP-2",
+      "SCADA",
+      "Boutique"
+    ],
+    "supplement_only_trivial_graph": [
+      "OpenPLC"
+    ],
+    "m1": "Paired seed resampling plus centered Poisson(1) weights on global positive CVE leave-one-out influences, including baseline.",
+    "rq3": "Per design, mode, model and checkpoint, five contrasts across both endpoints."
   },
   "diagnostics": {
     "R5_fixed_cost_random_portfolios": 500,
-    "R6_scale_sizes": [10, 50, 100, 250, 500, 1000, 2000, 5000, 10000],
-    "R9_lambda_pareto_grid": [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0],
-    "R9_isolated_local_hosts_added": [0, 60, 120]
-  }
+    "R6_scale_sizes": [
+      10,
+      50,
+      100,
+      250,
+      500,
+      1000,
+      2000,
+      5000,
+      10000
+    ],
+    "R9_lambda_pareto_grid": [
+      0.0,
+      0.1,
+      0.25,
+      0.5,
+      0.75,
+      0.9,
+      1.0
+    ],
+    "R9_isolated_local_hosts_added": [
+      0,
+      60,
+      120
+    ],
+    "planner_edge_floors": [
+      null,
+      0.01,
+      0.001,
+      0.0
+    ],
+    "connected_local_only": [
+      30,
+      60
+    ],
+    "misspecification": [
+      0,
+      0.25,
+      0.5,
+      "-40%",
+      "+40%"
+    ],
+    "redundancy_discount": 0.25,
+    "architecture_mixes": [
+      0.5,
+      0.75,
+      1.0
+    ],
+    "architectures": [
+      "isolated",
+      "shared_spof",
+      "shared_transitive",
+      "shared_two_brokers",
+      "shared_redundant",
+      "shared_redundant_faults",
+      "shared_spof_dos",
+      "Boutique"
+    ]
+  },
+  "revision_history": [
+    {
+      "version": "5.0.0",
+      "date": "2026-12-27",
+      "changes": "Global+3Cent",
+      "rationale": "Initial common planning grid and reference configuration.",
+      "main_metric_delta": null
+    },
+    {
+      "version": "5.1.0",
+      "date": "2026-12-27",
+      "changes": "Global+3Cent to Connected+BizOnly",
+      "rationale": "Disconnected-host invariance.",
+      "main_metric_delta": "Enterprise-120 instance loss AURC: M3 0.1021 -> 0.1091, M2_epss 0.1017 -> 0.1111."
+    },
+    {
+      "version": "5.2.0",
+      "date": "2026-12-28",
+      "changes": "m-way edge clearing, 12 mixed M1 quarters with placement resampling and seed-cluster plus positive-CVE jackknife bootstrap, P1/P3 floor diagnostics, eight RQ3 designs with AttackGraph-Only-Seq, lambda=0.75, Homer-CVSS and Holm tests, M2_homer_path_union with primary cvss_expl, P8 pod-connected local-only drift, P9 transfer and redundancy misspecification, P10 third-party CISA SSVC foothold alignment.",
+      "rationale": "Measure plateau effects, dependence across windows, prior dependence and robustness without tuning the locked mix or floor.",
+      "main_metric_delta": "Enterprise-120 instance loss AURC unchanged: M3 0.1091 -> 0.1091, M2_epss 0.1111 -> 0.1111. ES and Enterprise-120 cap=2 and uncapped curves coincide. Mixed M1 replaces the annual estimand."
+    }
+  ]
 }

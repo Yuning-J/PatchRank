@@ -46,7 +46,15 @@ class Config:
     component_local_centrality: bool = False
     local_aggregation: str = "sum"
 
+    planner_edge_floor: float | None = None
+    edge_bundle_cap: int | None = None
+
     def __post_init__(self):
+        floor, cap = self.planner_edge_floor, self.edge_bundle_cap
+        if floor is not None and (type(floor) not in (int, float) or not 0 <= floor <= .15):
+            raise ValueError("Invalid planner edge floor")
+        if cap is not None and (type(cap) is not int or cap < 2):
+            raise ValueError("Invalid edge bundle cap")
         for weights, length in ((self.el_weights, 3), (self.propagation_weights, 2),
                                 (self.criticality_weights, 2)):
             if (len(weights) != length or not all(0 <= w <= 1 for w in weights)
@@ -456,12 +464,19 @@ class RiskModel:
         return attenuation * centrality * (
             self.criticality[target_asset] / max(self.criticality[source_asset], EPSILON))
 
+    def edge_floor(self, edge_or_pair) -> float:
+        override = self.config.planner_edge_floor
+        if override is not None:
+            return override
+        link = self.links[edge_or_pair] if isinstance(edge_or_pair, tuple) else edge_or_pair
+        return link.baseline
+
     def edge_strength(self, edge, available):
-        return max(edge.baseline, available)
+        return max(self.edge_floor(edge), available)
 
     def edge_probability(self, edge, exploit):
         factor = 1.0 if self.config.no_mitigation else edge.mitigation
-        return min(1.0, max(EPSILON, edge.access * exploit * factor))
+        return min(1.0, max(EPSILON, edge.access * max(exploit, self.edge_floor(edge)) * factor))
 
     def edge_exploit(self, pair, patched):
         for key in self.edge_instances[pair]:

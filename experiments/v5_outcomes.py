@@ -1,5 +1,6 @@
 """Sealed inventories and bit-parallel evaluation of common random trials."""
-from dataclasses import fields
+from dataclasses import fields, replace
+from experiments.architecture import _matched_scenario
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -16,10 +17,89 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @lru_cache(1)
 def cohorts():
-    return json.loads((ROOT / "data/scenarios/realized_cohorts.json").read_text())
+    data = json.loads((ROOT / "data/scenarios/realized_cohorts.json").read_text())
+    def decode(index, vector, ep, date, known=False):
+        cve, zones, parts, pub = data["cves"][index]
+        return dict(data["vectors"][vector], cve=cve, zones=zones, parts=parts, published_date=pub,
+                    observation_date=date, epss=ep, kev=known, active_exploitation=known,
+                    exploit_exists=known, propagating_malware=False)
+
+    for name in ("snapshot", "prospective"):
+        data[name+"_cohorts"] = {
+            year: [dict(decode(i, v, ep, date, bool(k)), realized_kev_by_horizon=bool(y),
+                        realized_post_t0_only=bool(y and not k)) for i,v,ep,date,k,y in records]
+            for year, records in data["legacy_"+name].items()}
+    for quarter, records in data["quarters"].items():
+        audit = data["selection_audit"][quarter]
+        rows = {}
+        for i, v, ep, bits, ti in records:
+            row = decode(i, v, ep, audit["cutoff_date"])
+            for j, name in enumerate(data["flag_bits"]):
+                row[name] = None if j >= 4 and audit["nonkev_censored"] else bool(bits & (1 << j))
+            row["ssvc_ti_t0"] = data["ssvc_levels"][ti]
+            rows[row["cve"]] = row
+        data["quarters"][quarter] = rows
+    return data
 
 
-def realized_inventory(seed, year, slice_name="M1_snapshot"):
+@lru_cache(None)
+def _eligible(quarter, part, require_remote, zone, fresh):
+    return [v for v in cohorts()["quarters"][quarter].values()
+            if part in v["parts"] and (not require_remote or v["foothold"])
+            and zone in v["zones"] and v["fresh_12m"] == fresh]
+
+
+@lru_cache(32)
+def _topology(seed, architecture):
+    base = scenario_from_dict(generate(120, seed))
+    return _matched_scenario(base, seed, architecture, 0 if architecture == "isolated" else 8)
+
+
+def realized_inventory(seed, quarter, slice_name="M1_snapshot", placement_rep=0, architecture="isolated",
+                       outcome="kev_new_365d"):
+    if architecture not in ("isolated", "shared_transitive") or placement_rep not in (0, 1, 2):
+        raise ValueError("Invalid placement or design")
+    if str(quarter).isdigit():
+        return _legacy_inventory(seed, quarter, slice_name)
+    pool = cohorts()["quarters"][quarter]
+    date = cohorts()["selection_audit"][quarter]["cutoff_date"]
+    raw = generate(120, seed)
+    rng = Random(f"{seed}/{quarter}/{placement_rep}")
+    raw.update(id=f"Mixed-{quarter}-{seed}-{placement_rep}", snapshot_date=date, vulnerabilities=[])
+    fields_v = {f.name for f in fields(Vulnerability)}
+    fleet, labels = {}, {}
+    fresh = bool(rng.randrange(2))
+    for i, asset in enumerate(raw["assets"]):
+        pod, role = divmod(i, 10)
+        zone = {"DMZ": "perimeter_devices", "Industrial": "industrial_control"}.get(asset["zone"], "enterprise_it")
+        for family, part in (("service", "a"), ("os", "o")):
+            cid = asset["id"] + "." + family
+            slot = role, family
+            if slot not in fleet or pod >= fleet[slot][0]:
+                single = part == "o" or role == 0
+                preferred = "enterprise_it" if zone != "enterprise_it" and rng.random() < .35 else zone
+                image = []
+                for young in ([fresh] if single else [False, True]):
+                    candidates = (_eligible(quarter, part, role == 2 and part == "a", preferred, young)
+                                  or _eligible(quarter, part, role == 2 and part == "a", "enterprise_it", young))
+                    image.append(rng.choice(candidates))
+                if single:
+                    fresh = not fresh
+                left = 12 - pod
+                length = left if left <= 3 else (2 if left == 4 else rng.choice([2, 3]))
+                fleet[slot] = pod + length, image
+            for row in fleet[slot][1]:
+                cve = row["cve"]
+                labels[cve] = pool[cve][outcome]
+                if labels[cve] is None:
+                    raise ValueError("Censored outcome")
+                signal = {k: v for k, v in row.items() if k in fields_v}
+                raw["vulnerabilities"].append(dict(signal, id=cid + ":" + cve, component=cid,
+                    asset=asset["id"], signal_date=date, provenance="Day-sealed mixed cohort"))
+    return replace(scenario_from_dict(raw), dependencies=_topology(seed, architecture).dependencies), labels
+
+
+def _legacy_inventory(seed, year, slice_name="M1_snapshot"):
     """Return a dated scenario and a separate CVE outcome key."""
     key = {"M1_snapshot": "snapshot_cohorts", "M1_prospective": "prospective_cohorts"}[slice_name]
     rows = cohorts()[key][str(year)]
@@ -57,7 +137,7 @@ def realized_inventory(seed, year, slice_name="M1_snapshot"):
     return scenario_from_dict(raw), outcomes
 
 
-def stress_inventory(seed):
+def stress_inventory(seed, three_way=False):
     raw = generate(120, seed)
     raw["id"] = f"Stress-120-{seed}"
     rng = Random(seed + 2345)
@@ -76,15 +156,34 @@ def stress_inventory(seed):
     for link in raw["network"]:
         if int(link["target"][1:]) % 10 == 2:
             link.pop("exposed_components", None)
+    if three_way:
+        raw["id"] = f"Stress-3Way-{seed}"
+        for i in range(120):
+            if i % 10 > 2:
+                continue
+            asset = f"a{i:04d}"
+            template = next(c for c in raw["components"] if c["id"] == asset+".service")
+            finding = next(v for v in raw["vulnerabilities"] if v["component"] == template["id"])
+            for j in range(rng.randint(1, 2)):
+                cid = asset + f".parallel{j}"
+                raw["components"].append(dict(template, id=cid))
+                raw["vulnerabilities"].append(dict(finding, component=cid, id=cid+":parallel",
+                                                    cve=f"SYN-extra-{j}"))
+        for link in raw["network"]:
+            if int(link["target"][1:]) % 10 <= 2:
+                link.pop("exposed_components", None)
     return scenario_from_dict(raw)
 
 
-def with_isolates(seed, count):
+def with_isolates(seed, count, connected_local_only=False):
     raw = generate(120, seed)
     local = [v for v in raw["vulnerabilities"] if v["av"] == "L"]
     for i in range(count):
         asset = f"isolated{i:03}"
         cid = asset + ".os"
+        if connected_local_only:
+            raw["network"].append(dict(source=f"a{(i%12)*10+1:04d}", target=asset, access=.8,
+                                       mitigation=.9, baseline=.06, exposed_components=[]))
         raw["hosts"].append(asset)
         raw["assets"].append(dict(id=asset, host=asset, name=asset, biz_level=4, zone="Internal"))
         raw["components"].append(dict(id=cid, asset=asset, product="Local OS", version="1",
@@ -103,7 +202,9 @@ class RealizedOutcomeSimulator(Simulator):
 
     def _susceptibility(self, susceptibility_mode):
         cves = sorted({v.cve for v in self.vulns})
-        draws = self._draw(np.array([1. if self.realized[k] else self.p_bg for k in cves]))
+        draws = self._draw(np.full(len(cves), self.p_bg))
+        self.background_draws = {k: int.from_bytes(d) for k, d in zip(cves, draws)}
+        draws[[self.realized[k] for k in cves]] = np.packbits(np.ones(self.trials, dtype=bool))
         self.cve_draws = dict(zip(cves, draws))
         return np.array([self.cve_draws[v.cve] for v in self.vulns])
 
@@ -141,8 +242,17 @@ def packed_means(sim):
     critical = np.flatnonzero(sim.critical).tolist()
     full = (1 << (8 * sim.words)) - 1
 
-    def mean(patched):
+    toggles = {}
+    if isinstance(sim, RealizedOutcomeSimulator):
+        for i, v in enumerate(sim.vulns):
+            if sim.realized[v.cve]:
+                toggles.setdefault(v.cve, []).append((i, sim.background_draws[v.cve]))
+
+    def mean(patched, without=None):
         remaining = draws.copy()
+        if without is not None:
+            for i, value in toggles[without]:
+                remaining[i] = value
         for k in patched:
             remaining[sim.index[k]] = 0
         vulnerable = background.copy()

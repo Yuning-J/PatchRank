@@ -6,16 +6,23 @@ from random import Random
 
 import numpy as np
 
+from pathlib import Path
+import sys
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from data.scenarios.synthetic_generator import generate
 from experiments.architecture import _matched_scenario, FANOUTS
 from experiments.evaluation import budgets_for
 from experiments.homer_mulval import HomerEvaluator, homer_hardening_schedules
 from experiments.noise import perturb
 from experiments.policies import order_for
-from experiments.simulation import Simulator
+from experiments.simulation import RULE_STRENGTHS, Simulator
 from experiments.v5_outcomes import packed_means
 from experiments.v5_planner import Planner, ordered, reachability_schedule
-from experiments.v5_statistics import DRAWS, ENDPOINTS, GRID, LABELS, SEQ, summarize
+from experiments.v5_config import PROTOCOL
+from experiments.v5_statistics import holm, DRAWS, ENDPOINTS, GRID, LABELS, SEQ, summarize
 from experiments.v5_suite import (CONFIG, LEGACY, MAIN, SEEDS, MODELS, checkpoint, curves,
                                   index_plans, process)
 from vulrg import RiskModel, actions_for, load_named_scenario
@@ -36,13 +43,15 @@ RATES = (0., .05, .10, .15, .20, .30)
 KINDS = ("missing_edges", "spurious_edges", "foothold_flips", "combined")
 
 
-def outcomes(scenario, seed, pi=0., faults=None):
+def outcomes(scenario, seed, pi=0., faults=None, homer_faults=None):
     options = faults or {}
+    homer_options = options if homer_faults is None else homer_faults
     sim = Simulator(scenario, seed+50231, trials=TRIALS, internal_foothold_prob=pi, **options)
     mean = packed_means(sim)
     yield "M3", lambda sets: np.array(list(map(mean, sets)))
     if not pi:
-        yield "M2_epss", HomerEvaluator(scenario, **options).evaluate_many
+        for name, mode in (("M2_cvss", "cvss_expl"), ("M2_epss", "epss")):
+            yield name, HomerEvaluator(scenario, atomic_mode=mode, strict_exact=True, **homer_options).evaluate_many
 
 
 def evaluate(seed, actions, budgets, schedules, metrics, **tags):
@@ -52,7 +61,7 @@ def evaluate(seed, actions, budgets, schedules, metrics, **tags):
 
 def external(model, actions, budgets):
     return {REACH: reachability_schedule(model, actions, budgets),
-            HOMER: homer_hardening_schedules(model.scenario, actions, budgets)}
+            HOMER: homer_hardening_schedules(model.scenario, actions, budgets, strict_exact=True)}
 
 
 def omission_plans(base, scenario, actions, budgets, seed, count):
@@ -89,7 +98,9 @@ def architecture(job):
                 cached[key] = external(model, actions, budgets)
                 cached[key]["No-Dep"] = Planner(models["No-Dep"], actions).run(budgets)
             planner = Planner(model, actions)
-            plans = {MAIN: planner.run(budgets)}
+            plans = {MAIN: planner.run(budgets), "VulRG-0.75": planner.run(budgets, mix=.75),
+                     "AttackGraph-Only-Seq": planner.run(budgets, mix=1., attack=True, beam=False),
+                     "EPSS": ordered(order_for(model, actions, "EPSS"), budgets)}
             for k in ("1-Hop", "2-Hop"):
                 plans[k] = Planner(models[k], actions).run(budgets)
             plans.update(cached[key])
@@ -108,6 +119,52 @@ def architecture(job):
             if design == "shared_redundant":
                 tags["design"] = "shared_redundant_faults"
                 rows.append(evaluate(seed, actions, budgets, plans, outcomes(s, seed, faults=FAULTS), **tags))
+    return rows
+
+
+def misspecification(job):
+    """Hold locked nominal plans fixed while changing true transfer and replica-pool probabilities."""
+    _, seed = job
+    rows = []
+    base = scenario_from_dict(generate(120, seed))
+    for design in ("shared_transitive", "shared_redundant"):
+        scenario = _matched_scenario(base, seed, design, 8)
+        ha = design == "shared_redundant"
+        actions = actions_for(scenario)
+        budgets = budgets_for(actions, GRID)
+        model = RiskModel(scenario, CONFIG)
+        planner = Planner(model, actions)
+        plans = {MAIN: planner.run(budgets),
+                 SEQ[2]: planner.run(budgets, mix=1., attack=True, beam=False),
+                 REACH: reachability_schedule(model, actions, budgets)}
+        rng = Random(92300+seed)
+        unit = [rng.uniform(-1., 1.) for _ in range(len(scenario.dependencies)+1)]
+        for delta in PROTOCOL["diagnostics"]["misspecification"]:
+            def multiplier(i):
+                return 1 + (float(delta[:-1])/100 if isinstance(delta, str) else delta * unit[i])
+            fault_opts = {}
+            if ha:
+                if delta == 0:
+                    fault_opts = dict(FAULTS)
+                else:
+                    # Preserve the shared cause and scale the combined fault probability exactly.
+                    common = FAULTS["common_cause_prob"]
+                    fault = 1 - (1-common)*(1-FAULTS["failover_failure_prob"])
+                    fault_opts = dict(common_cause_prob=common,
+                                      failover_failure_prob=(fault*multiplier(-1)-common)/(1-common))
+            if delta == 0:
+                sim_opts, homer_opts = dict(fault_opts), dict(fault_opts)
+            else:
+                sim_rates = [min(.98, max(.05, max(RULE_STRENGTHS[r] for r in d.rules) * multiplier(i)))
+                             for i, d in enumerate(scenario.dependencies)]
+                homer_rates = [min(.98, max(.05, d.tau * multiplier(i)))
+                               for i, d in enumerate(scenario.dependencies)]
+                sim_opts = fault_opts | dict(transfer_rates=sim_rates)
+                homer_opts = fault_opts | dict(transfer_rates=homer_rates)
+            metrics = ((m, f) for m, f in outcomes(scenario, seed, faults=sim_opts, homer_faults=homer_opts)
+                       if m != "M2_epss")
+            rows.append(evaluate(seed, actions, budgets, plans, metrics,
+                                 design=design+"_faults" if ha else design, delta=delta))
     return rows
 
 
@@ -174,6 +231,11 @@ def summarize_architecture():
     for tags, rows in grouped(read_jobs("Architecture", (0, *SEEDS)), ("mode", "design", "fanout")):
         model = tags["model"]
         data = summarize(rows, model, list(rows[0]["curves"][model]), inference=True, extended=True)
+        for label in LABELS:
+            point = data["points"][label]
+            if point["feasible"] and len(rows) > 1:
+                holm([point[e]["policies"][k] for e in ENDPOINTS
+                      for k in ("No-Dep", "VulRG-0.75", SEQ[2], REACH, HOMER)])
         for k in ("single_window", "omitted"):
             if k in rows[0]:
                 data[k] = rows[0][k]
@@ -181,9 +243,13 @@ def summarize_architecture():
             sweep.append(tags | data)
         if tags["fanout"] in (0, 8):
             results.append(tags | data)
-    return dict(results=results, fanout=sweep, pool_faults=FAULTS, consumer_count=24,
+    misspec = [tags | summarize(rows, tags["model"], [MAIN, SEQ[2], REACH], inference=True)
+               for tags, rows in grouped(read_jobs("Transfer", SEEDS), ("design", "delta"))]
+    return dict(results=results, fanout=sweep, misspecification=misspec,
+                misspecification_rule="Locked nominal CONFIG planner, model-specific nominal transfer baselines scaled and clipped to [0.05, 0.98], scaled HA fault probability with shared cause held fixed", pool_faults=FAULTS, consumer_count=24,
                 fanout_unit="Pods with three consumers each, zero uses the isolated design",
                 inference=dict(draws=DRAWS, contrast="VulRG-Seq minus comparator, paired topology seeds",
+                               family=PROTOCOL["statistical_inference"]["rq3"],
                                interval="Percentile 95%, single-system cases descriptive"),
                 omission="Planner only, provider arcs or equal count drawn from intra-pod dependencies")
 
@@ -245,5 +311,18 @@ def summarize_stress():
 
 def run(workers, resume):
     process([("Architecture", s) for s in (0, *SEEDS)], architecture, workers, resume)
+    process([("Transfer", s) for s in SEEDS], misspecification, workers, resume)
     process([("Supplement", s) for s in SEEDS], portability, workers, resume)
     process([("Stress", s) for s in (0, *SEEDS)], stress, workers, resume)
+
+
+if __name__ == "__main__":
+    import argparse
+    from experiments.v5_suite import write_payload
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
+    run(args.workers, args.resume)
+    write_payload("rq3_architecture", summarize_architecture())
+    write_payload("rq4_noise_breach", summarize_stress())

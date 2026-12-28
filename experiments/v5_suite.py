@@ -1,4 +1,4 @@
-"""Run the predeclared empirical audit, with optional recovery from local checkpoints."""
+"""Run the versioned v5.2 empirical evaluation, with optional recovery from local checkpoints."""
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from copy import copy
@@ -31,7 +31,7 @@ from experiments.v5_outcomes import (RealizedOutcomeSimulator, cohorts, packed_m
 from experiments.v5_planner import Planner, ordered, reachability_schedule
 from experiments.v5_statistics import TRAP
 from experiments.v5_config import MAIN_CONFIG, PROTOCOL
-from vulrg import RiskModel, actions_for, exact_oracle_portfolios, load_named_scenario
+from vulrg import IncrementalEvaluator, RiskModel, actions_for, exact_oracle_portfolios, load_named_scenario
 from vulrg.optimizer import _cost, _patches
 from vulrg.scenario import scenario_from_dict
 
@@ -97,13 +97,13 @@ def baselines(model, actions, budgets, planner, mode, prefix=()):
                            ("DepGraph-Only-Seq", dict(mix=0., pair=False, beam=False))):
         schedules[name] = planner.run(budgets, initial=prefix, **settings)
     schedules["EPSS-Reachability-Seq"] = reachability_schedule(model, actions, budgets, prefix)
-    homer = homer_hardening_schedules(model.scenario, tail, room) if not prefix else None
+    homer = homer_hardening_schedules(model.scenario, tail, room, strict_exact=True) if not prefix else None
     if prefix:
         # Condition only the exposed findings, preserving the same topology.
         patched = _patches(prefix)
         scenario = replace(model.scenario, vulnerabilities={k: v for k, v in model.scenario.vulnerabilities.items()
                                                            if k not in patched})
-        homer = [p + r for p, r in zip(fixed, homer_hardening_schedules(scenario, tail, room))]
+        homer = [p + r for p, r in zip(fixed, homer_hardening_schedules(scenario, tail, room, strict_exact=True))]
         for name in (MAIN, "AttackGraph-Only-Seq", "DepGraph-Only-Seq", "EPSS-Reachability-Seq"):
             schedules[name] = [p if b < price else row for p, b, row in zip(fixed, budgets, schedules[name])]
     schedules["Homer-Hardening-Seq"] = homer
@@ -114,8 +114,10 @@ def factorial(planner, budgets, static, full):
     rows = {}
     for f in PROTOCOL["planner_factorial_R3"]:
         pair, beam = f["synergy"], f["guard"]
-        rows[f["name"]] = (static if not f["sequential"] else full if pair and beam else
-                           planner.run(budgets, pair=pair, beam=beam))
+        arm = copy(planner)
+        arm.cap = f.get("edge_bundle_cap")
+        rows[f["name"]] = (static if not f["sequential"] else full if pair and beam and arm.cap is None
+                           else arm.run(budgets, pair=pair, beam=beam))
     return rows
 
 
@@ -194,21 +196,14 @@ def alignment(planner, actions, budgets, metrics, seed):
     return result
 
 
-def measures(scenario, seed, labels, prospective=False):
+def measures(scenario, seed):
     metrics = {}
-    trial_seed = seed + 50231
-    if not prospective:
-        for mode in MODELS["M2_homer_mulval"]["atomic_probability_modes"]:
-            metrics["M2_" + mode] = HomerEvaluator(scenario, atomic_mode=mode).evaluate_many
-    if labels is None:
-        sims = [("M3", Simulator(scenario, trial_seed, trials=MODELS["M3_sim_ref"]["trials"]))]
-    else:
-        rates = [.002] if prospective else M1["background_unreported_rates"]
-        sims = [(("M1_prospective_" if prospective else "M1_snapshot_") + str(rate),
-                 RealizedOutcomeSimulator(scenario, labels, trial_seed, p_bg=rate)) for rate in rates]
-    for name, simulator in sims:
-        mean = lru_cache(4096)(packed_means(simulator))
-        metrics[name] = lambda portfolios, mean=mean: np.array(list(map(mean, portfolios)))
+    for mode in MODELS["M2_homer_path_union"]["atomic_probability_modes"]:
+        key = "M2_cvss" if mode == "cvss_expl" else "M2_epss"
+        metrics[key] = HomerEvaluator(scenario, atomic_mode=mode, strict_exact=True).evaluate_many
+    sim = Simulator(scenario, seed + 50231, trials=MODELS["M3_sim_ref"]["trials"])
+    mean = lru_cache(4096)(packed_means(sim))
+    metrics["M3"] = lambda portfolios: np.array(list(map(mean, portfolios)))
     return metrics
 
 
@@ -230,22 +225,127 @@ def static(planner, actions, budgets, mix=None):
     return ordered(ranking, budgets)
 
 
+def network_diagnostic(model, actions, budgets, plans):
+    # Use the same tie ordering as the reported static comparator.
+    evaluator = IncrementalEvaluator(model)
+    scores = {a: evaluator.marginal(a.instances) for a in actions}
+    fixed = ordered(sorted(actions, key=lambda a: (-scores[a].total / a.cost, a.id)), budgets)
+    exposed = {k for keys in model.edge_instances.values() for k in keys}
+    above = {k for e, keys in model.edge_instances.items() for k in keys
+             if model.exploit_values[k] > model.edge_floor(e)}
+    floors = [model.edge_floor(e) for e in model.links]
+    return dict(fh=len(exposed), above=len(above), network=model.initial.network,
+                epss=[model.scenario.vulnerabilities[k].epss for k in sorted(exposed)],
+                floor_range=[min(floors), max(floors)], actions=len(actions),
+                positive=sum(value.network > 0 for value in scores.values()),
+                jaccard=[len(set(fixed[i]) & set(plans[i])) / len(set(fixed[i]) | set(plans[i]))
+                         for i in (2, 4)])
+
+
+def floor_sweep(model, planner, actions, budgets, plans):
+    diagnostics = []
+    for floor in DIAG["planner_edge_floors"]:
+        if floor is None:
+            fitted, arm, key = model, planner, MAIN
+        else:
+            fitted = RiskModel(model.scenario, replace(CONFIG, planner_edge_floor=floor))
+            arm = Planner(fitted, actions)
+            key = f"floor={floor}"
+            plans[key] = arm.run(budgets)
+        diagnostics.append(dict(policy=key, floor=floor, **network_diagnostic(
+            fitted, actions, budgets, plans[key])))
+    return diagnostics
+
+
+def realized_curves(sim, plans, budgets):
+    """Exact leave-one-realization-out contrasts, including all copies of each CVE."""
+    mean = packed_means(sim)
+    masks = {}
+
+    def evaluate(sets):
+        masks.update({p: i for i, p in enumerate(sets)})
+        return np.array([mean(p) for p in sets])
+
+    values = curves(plans, budgets, evaluate)
+    indices = [[masks[_patches(p)] for p in schedule] for schedule in plans.values()]
+    influence = {}
+    for cve in sorted(k for k, v in sim.realized.items() if v):
+        alt = np.array([mean(p, cve) for p in masks])
+        delta = np.array(list(values.values())) - alt[indices]
+        influence[cve] = np.concatenate((delta[:, [0, 1, 2, 4]],
+                                         TRAP(delta, GRID, axis=1)[:, None]), axis=1).tolist()
+    return values, influence
+
+
+def mixed(job):
+    _, seed, quarter, rep = job
+    rows = []
+    source = cohorts()["quarters"][quarter]
+    for design in M1["architectures"]:
+        scenario, new = realized_inventory(seed, quarter, placement_rep=rep, architecture=design)
+        model = RiskModel(scenario, CONFIG)
+        actions = actions_for(scenario)
+        budgets = budgets_for(actions, GRID)
+        planner = Planner(model, actions)
+        plans = baselines(model, actions, budgets, planner, "instance")
+        del plans["Two-tier (KEV-first)"]
+        diag = floor_sweep(model, planner, actions, budgets, plans)
+        findings = {}
+        for k, v in scenario.vulnerabilities.items():
+            ti = source[v.cve]["ssvc_ti_t0"]
+            findings[k] = v if ti is None else replace(v, foothold=ti == "total")
+        for key, mode, observed in (("SSVC-Total FH", "ssvc", replace(scenario, vulnerabilities=findings)),
+                                    ("Legacy-AV-Foothold", "legacy_av", scenario)):
+            arm = RiskModel(observed, replace(CONFIG, foothold_mode=mode))
+            plans[key] = (plans[MAIN] if arm.edge_instances == model.edge_instances
+                          else Planner(arm, actions).run(budgets))
+        prefix = tuple(a for a in order_for(model, actions, "EPSS")
+                       if source[scenario.vulnerabilities[a.id].cve]["kev_known_t0"])
+        forced = planner.run(budgets, initial=prefix) if prefix else plans[MAIN]
+        plans["KEV-prefix"] = [prefix[:b] if b < len(prefix) else p for b, p in zip(budgets, forced)]
+        row = dict(name="M1_mixed", seed=seed, year=quarter, rep=rep, mode="instance", design=design,
+                   budgets=budgets, minimum=1, curves={}, influence={}, alignment=[], diagnostics=diag,
+                   deployed=len(new), positives=sum(new.values()), prefix_size=len(prefix))
+        for label, realized in (("new", new), ("all", {k: source[k]["kev_all_365d"] for k in new})):
+            for rate in M1["background_unreported_rates"]:
+                metric = f"M1_{label}_{rate}"
+                sim = RealizedOutcomeSimulator(scenario, realized, seed+50231, p_bg=rate)
+                row["curves"][metric], row["influence"][metric] = realized_curves(sim, plans, budgets)
+                if design == "isolated" and quarter == "2024-Q1" and not rep and metric == "M1_new_0.002":
+                    mean = packed_means(sim)
+                    row["alignment"] = alignment(planner, actions, budgets,
+                        {metric: lambda sets: np.array(list(map(mean, sets)))}, seed)
+        rows.append(row)
+    return rows
+
+
+def mixed_jobs():
+    for q in M1["cohorts"]:
+        for s in SEEDS:
+            for r in range(M1["placement_reps"]):
+                yield "Mixed", s, q, r
+
+
 def audit(job):
     name, seed, year = job
-    labels = None
-    prospective = name == "M1_prospective"
     enterprise = name == "Enterprise-120"
-    stress = name == "Stress-120"
+    stress = name.startswith("Stress-")
     if year:
-        scenario, labels = realized_inventory(seed, year, name)
-    elif enterprise:
+        scenario, _ = realized_inventory(seed, year, name)
+        model = RiskModel(scenario, CONFIG)
+        actions = actions_for(scenario)
+        budgets = budgets_for(actions, GRID)
+        planner = Planner(model, actions)
+        return [dict(name=name, seed=seed, year=year,
+                     diagnostic=network_diagnostic(model, actions, budgets, planner.run(budgets)))]
+    if enterprise:
         scenario = scenario_from_dict(generate(120, seed))
     elif stress:
-        scenario = stress_inventory(seed)
+        scenario = stress_inventory(seed, name == "Stress-3Way")
     else:
         scenario = load_named_scenario(name)
     model = RiskModel(scenario, CONFIG)
-    metrics = measures(scenario, seed, labels, prospective)
+    metrics = measures(scenario, seed)
     result = []
     for mode in ("instance", "bundle"):
         actions = actions_for(scenario, mode)
@@ -254,26 +354,18 @@ def audit(job):
         row = dict(name=name, year=year, seed=seed, mode=mode, budgets=budgets,
                    minimum=min(a.cost for a in actions), curves={}, alignment=[])
         plans = {} if stress else baselines(model, actions, budgets, planner, mode)
-        if not prospective and name != "OpenPLC":
+        if name != "OpenPLC":
             f = factorial(planner, budgets, plans.get("VulRG-Static") or static(planner, actions, budgets),
                           plans.get(MAIN) or planner.run(budgets))
             plans.update(f)
-        if mode == "instance" and (enterprise or (year and not prospective)):
+        if mode == "instance" and enterprise:
+            row["diagnostics"] = floor_sweep(model, planner, actions, budgets, plans)
             for mix in DIAG["R9_lambda_pareto_grid"]:
                 plans[f"lambda={mix}"] = plans[MAIN] if mix == .5 else planner.run(budgets, mix=mix)
-        if enterprise and mode == "instance":
             alt = Planner(RiskModel(scenario, replace(CONFIG, local_aggregation="noisy_or")), actions)
             plans["noisy_or"] = alt.run(budgets)
-        if enterprise or (year == "2024" and not prospective):
-            subset = {k: v for k, v in metrics.items() if k in ("M1_snapshot_0.002", "M2_epss", "M3")
-                      and (k.startswith("M1") == bool(year))}
-            row["alignment"] = alignment(planner, actions, budgets, subset, seed)
-        shared = None
-        if year and not prospective:
-            prefix = tuple(a for a in order_for(model, actions, "EPSS")
-                           if any(scenario.vulnerabilities[k].kev for k in a.instances))
-            shared = baselines(model, actions, budgets, planner, mode, prefix)
-            row["prefix_size"] = len(prefix)
+        if enterprise:
+            row["alignment"] = alignment(planner, actions, budgets, metrics, seed)
         for key, evaluate in metrics.items():
             if name in SMALL:
                 oracle = evaluate
@@ -282,8 +374,6 @@ def audit(job):
                     oracle = lambda sets: np.array(list(map(mean, sets)))
                 plans["Oracle-Opt"] = exact_outcome(actions, budgets, oracle)
             row["curves"][key] = curves(plans, budgets, evaluate)
-            if shared is not None and key.startswith("M1"):
-                row["curves"][key + "_shared"] = curves(shared, budgets, evaluate)
         result.append(row)
     return result
 
@@ -295,7 +385,8 @@ def jobs():
     for seed in SEEDS:
         yield "Enterprise-120", seed, None
         yield "Stress-120", seed, None
-        for year in M1["cohorts"]:
+        yield "Stress-3Way", seed, None
+        for year in ("2023", "2024", "2025"):
             yield "M1_snapshot", seed, year
             yield "M1_prospective", seed, year
 
@@ -327,8 +418,10 @@ def invariance(seed, actions, budgets):
     }
     output = []
     references = {}
-    for count in DIAG["R9_isolated_local_hosts_added"]:
-        scenario = with_isolates(seed, count)
+    cases = [(n, False) for n in DIAG["R9_isolated_local_hosts_added"]]
+    cases.extend((n, True) for n in DIAG["connected_local_only"])
+    for count, connected in cases:
+        scenario = with_isolates(seed, count, connected)
         for name, config in settings.items():
             model = RiskModel(scenario, config)
             planner = Planner(model, actions)
@@ -336,12 +429,17 @@ def invariance(seed, actions, budgets):
             # Keep the experimental choice set and absolute budgets fixed.
             sets = [set(p) for p in planner.run(budgets[:5])]
             if not count:
-                references[name] = scores, sets
-            old, previous = references[name]
+                references[name] = scores, sets, model.initial.host_total, model.phi, model.initial.network
+            old, previous, host_total, phi, network = references[name]
             tau = 1. if old == scores else kendalltau(old, scores).statistic
             overlaps = {str(GRID[i]): len(sets[i] & previous[i]) / len(sets[i] | previous[i])
                         for i in (1, 2, 4)}
+            # Even local-only hosts receive physical background exposure on their new links.
+            ratio = model.initial.host_total / host_total if connected else 1.
             output.append(dict(setting=name, added=count, tau=float(tau), phi=model.phi,
+                               attachment="connected_local_only" if connected else "disconnected",
+                               theoretical_phi_ratio=ratio, empirical_phi_ratio=model.phi / phi,
+                               network_ratio=model.initial.network / network,
                                max_score_shift=float(np.max(np.abs(np.subtract(old, scores)))),
                                jaccard=overlaps))
     return output
@@ -419,35 +517,64 @@ def boutique_trace():
 
 
 def combined():
-    from experiments.v5_statistics import aggregate, diagnostics
-    rows = [r for j in jobs() for r in json.loads(checkpoint(j).read_text())]
+    from experiments.v5_statistics import aggregate, diagnostics, floor_results, summarize_diagnostic
+    legacy = [r for j in jobs() if j[2] for r in json.loads(checkpoint(j).read_text())]
+    rows = [r for j in jobs() if not j[2] for r in json.loads(checkpoint(j).read_text())]
+    enterprise = [r for r in rows if "diagnostics" in r]
+    floors = list(floor_results(enterprise, "Enterprise-120", ("M3", "M2_cvss")))
+    diagnostic = {name: summarize_diagnostic([r["diagnostic"] for r in legacy if r["name"] == name])
+                  for name in ("M1_prospective", "M1_snapshot")}
     baseline, factors, align, pareto = aggregate(rows)
+    for design in M1["architectures"]:
+        panel = [r for j in mixed_jobs() for r in json.loads(checkpoint(j).read_text())
+                 if r["design"] == design]
+        floors.extend(floor_results(panel, design, ("M1_new_0.002",)))
+        if design == "isolated":
+            diagnostic["M1_mixed"] = summarize_diagnostic([r["diagnostics"][0] for r in panel])
+        mixed_base, _, mixed_align, _ = aggregate(panel)
+        baseline["results"].extend(mixed_base["results"])
+        align["alignment"].extend(mixed_align["alignment"])
+        del panel
+    baseline.update(m1_diagnostics=diagnostic, floor_sensitivity=floors, ssvc_audit=cohorts()["ssvc_audit"],
+                    diagnostic_definition="Distinct link-exposed foothold findings per snapshot, scope-adjusted strength above any exposing floor, raw EPSS quantiles, incremental singleton network gain > 0. Jaccard at 10 and 20 percent.")
     baseline.update(
         inference=dict(draws=PROTOCOL["statistical_inference"]["bootstrap_draws"],
-            cluster="topology seed, paired across policies and years",
+            cluster="Paired topology seeds, M1 adds global centered Poisson CVE influences to seed totals",
             statistic="ratio of means, sequential minus comparator",
             p_raw="Two-sided absolute centered bootstrap tail with plus one in numerator and denominator",
             p_holm="Eight sequential contrasts per inventory, model, mode and primary budget",
             ci95="Percentile interval over paired clusters"),
         homer_self_evaluation="M2_epss critical_compromise for Homer-Hardening-Seq",
-        realized=dict(trials=2000, hop_decay=1., years=M1["cohorts"],
+        realized=dict(trials=2000, hop_decay=1., quarters=M1["cohorts"], placements=M1["placement_reps"],
             source_selection=cohorts()["selection_audit"],
             signal="Day-sealed observation per CVE, external labels reserved for outcomes",
             assignment="Role and zone matched images replicated over two or three pods",
-            prefix="Snapshot KEV actions ordered by EPSS per cost before any remaining actions"),
+            prefix="Supplement only, known KEV ordered by EPSS per cost before sequential planning"),
         comparator_notes=dict(oracle_index="Independent frozen index optimum",
             oracle_opt="Independent loss optimum with compromise tie break and separate M3 planning draws",
             homer="EPSS hardening evaluated on both atomic modes"))
-    factors.update(switches=PROTOCOL["planner_factorial_R3"],
+    cap_comparison = []
+    for name in ("ES", "Enterprise-120", "Stress-120", "Stress-3Way"):
+        for mode in ("instance", "bundle"):
+            for guard in (False, True):
+                suffix = "+Beam" if guard else ""
+                differences = [abs(x-y) for row in rows if row["name"] == name and row["mode"] == mode
+                               for policies in row["curves"].values()
+                               for left, right in zip(policies["Seq+Pair"+suffix], policies["Seq+mWay"+suffix])
+                               for x, y in zip(left, right)]
+                cap_comparison.append(dict(inventory=name, mode=mode, guard=guard, cells=len(differences),
+                                           changed=sum(x > 0 for x in differences), max_abs=max(differences)))
+    factors.update(switches=PROTOCOL["planner_factorial_R3"], cap_comparison=cap_comparison,
                    effects="Average marginal residual changes, interaction is the difference of differences")
     align.update(boutique=boutique_trace(), portfolio_count=DIAG["R5_fixed_cost_random_portfolios"],
                  sampling="Uniform conditional on exact cost, so partial rank equals ordinary rank",
-                 M1_year="2024", trace_endpoints=PROTOCOL["endpoints"])
+                 M1_quarter="2024-Q1", placement_rep=0, trace_endpoints=PROTOCOL["endpoints"])
     pareto.update(diagnostics([json.loads(checkpoint(("R9", seed)).read_text()) for seed in SEEDS]))
     return baseline, factors, align, pareto
 
 
 def write_payload(name, payload):
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     metadata = dict(protocol=PROTOCOL["protocol_id"], version=PROTOCOL["version"],
                     prior=CONFIG.prior, config=asdict(CONFIG), grid=GRID,
                     seeds=list(SEEDS) if name != "r6_scaling" else [5419])
@@ -489,6 +616,7 @@ def main():
     args = parser.parse_args()
     started = perf_counter()
     process(jobs(), audit, args.workers, args.resume)
+    process(mixed_jobs(), mixed, args.workers, args.resume)
     process([("R9", seed) for seed in SEEDS], sensitivity, args.workers, args.resume)
     from experiments import v5_arch_noise
     v5_arch_noise.run(args.workers, args.resume)

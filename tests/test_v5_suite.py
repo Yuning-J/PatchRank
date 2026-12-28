@@ -15,7 +15,7 @@ from experiments.simulation import Simulator
 from experiments.v5_outcomes import (RealizedOutcomeSimulator, cohorts, packed_means, realized_inventory,
                                      stress_inventory, with_isolates)
 from experiments.v5_planner import Planner, reachability, reachability_schedule
-from experiments.v5_statistics import holm, paired, summarize
+from experiments.v5_statistics import holm, paired, summarize, two_way_draws
 from experiments.v5_suite import CONFIG, GRID, LEGACY, factorial, fixed_portfolios, settings
 from vulrg import Config, IncrementalEvaluator, RiskModel, actions_for, load_named_scenario
 from vulrg.optimizer import _cost, exact_oracle_portfolios, oracle_portfolios, sequential_extend
@@ -126,6 +126,37 @@ class RealizedTests(unittest.TestCase):
             self.assertEqual(s, other)
             self.assertNotEqual(labels, changed)
 
+    def test_mixed_seals_and_placement(self):
+        data = cohorts()
+        self.assertEqual(len(data["quarters"]), 12)
+        for q, pool in data["quarters"].items():
+            self.assertTrue(all((r["union_new_365d"] is None) == (q[:4] != "2023") for r in pool.values()))
+            self.assertTrue(all(r["kev_all_365d"] == (r["kev_known_t0"] or r["kev_new_365d"])
+                                and not (r["kev_known_t0"] and r["kev_new_365d"]) for r in pool.values()))
+            inventories = []
+            for rep in range(3):
+                s, y = realized_inventory(13100, q, placement_rep=rep)
+                broker, other = realized_inventory(13100, q, architecture="shared_transitive", placement_rep=rep)
+                self.assertEqual(y, other)
+                self.assertEqual(s, replace(broker, dependencies=s.dependencies))
+                self.assertNotEqual(s.dependencies, broker.dependencies)
+                self.assertEqual({pool[k]["fresh_12m"] for k in y}, {False, True})
+                self.assertTrue(all(not v.kev and not v.active_exploitation and not v.exploit_exists
+                                    for v in s.vulnerabilities.values()))
+                inventories.append(tuple(y))
+            self.assertEqual(len(set(inventories)), 3)
+        audit = data["ssvc_audit"]
+        self.assertEqual([audit[k] for k in ("N", "tp", "fp", "fn", "tn")], [2742, 1397, 693, 6, 646])
+
+    def test_toggle_restores_common_background(self):
+        s, y = realized_inventory(13100, "2023-Q1")
+        cve = next(k for k,v in y.items() if v)
+        for rate in (.002, 0.):
+            full, alt = [packed_means(RealizedOutcomeSimulator(s, labels, 90, p_bg=rate))
+                         for labels in (y, y | {cve: False})]
+            for mask in ((), list(s.vulnerabilities)[::3], list(s.vulnerabilities)):
+                self.assertEqual(full(mask, cve), alt(mask))
+
     def test_means_match_trials(self):
         s, labels = realized_inventory(13100, 2024, "M1_prospective")
         self.assertFalse(any(v.kev for v in s.vulnerabilities.values()))
@@ -138,6 +169,28 @@ class RealizedTests(unittest.TestCase):
 
 
 class PlannerTests(unittest.TestCase):
+    def test_parallel_prefixes_and_exact_cut(self):
+        from vulrg.optimizer import clearing_prefixes
+        active = [(1, .9), (2, .8), (4, .8), (8, .7)]
+        self.assertEqual(list(clearing_prefixes(active, None)), [{1, 2, 4}, {1, 2, 4, 8}])
+        self.assertEqual(list(clearing_prefixes(active, 2)), [])
+        self.assertEqual(list(clearing_prefixes([(1, .9), (None, .8), (4, .7)], None)), [])
+        es = load_named_scenario("ES")
+        sample = es.vulnerabilities["web.http:CVE-2021-41773"]
+        for n in (3, 4):
+            extra = {f"web.http:extra{i}": replace(sample, id=f"web.http:extra{i}") for i in range(n-2)}
+            s = replace(es, vulnerabilities=es.vulnerabilities | extra)
+            actions = actions_for(s)
+            for cap in (2, None):
+                m = RiskModel(s, replace(CONFIG, edge_bundle_cap=cap))
+                planner = Planner(m, actions)
+                for guard in (False, True):
+                    plan = planner.run([n], beam=guard)[0]
+                    self.assertEqual(plan, sequential_extend(IncrementalEvaluator(m), actions, n, guard=guard))
+                    if n == 3 and cap is None:
+                        self.assertEqual(set(plan), set(exact_oracle_portfolios(m, actions, [3])[3]))
+                        self.assertTrue(all(a.id.startswith("web.") for a in plan))
+
     def test_nonlinear_oracle_matches_subsets(self):
         s = load_named_scenario("NP-1")
         m = RiskModel(s, replace(CONFIG, local_aggregation="noisy_or"))
@@ -191,7 +244,7 @@ class PlannerTests(unittest.TestCase):
             plans = factorial(planner, [8], [()], full)
             self.assertEqual({(c.kwargs["pair"], c.kwargs["beam"]) for c in run.call_args_list},
                              {(False, False), (True, False), (False, True), (True, True)})
-        self.assertEqual(len(plans), 5)
+        self.assertEqual(len(plans), 7)
         self.assertTrue(all(_cost(p[0]) <= 8 for p in plans.values()))
 
     def test_compiled_planner_matches_model(self):
@@ -219,6 +272,24 @@ class PlannerTests(unittest.TestCase):
 
 
 class StatisticsTests(unittest.TestCase):
+    def test_crossed_clusters(self):
+        # Two windows share a single CVE. The denominator and every policy
+        # must receive one common perturbation, even across topology seeds.
+        rows = [dict(seed=s, curves={"m": {"a": [[x,x]]*21}},
+                     influence={"m": {"v": [[[1.,1.]]*5]}}) for s,x in ((1,1.), (2,3.), (1,1.))]
+        draws, n = two_way_draws(rows, "m", ["a"], draws=200, seed=23)
+        self.assertEqual(n, 1)
+        weights = np.random.default_rng(25).multinomial(2, [.5,.5], size=200)
+        cve = np.random.default_rng(894).poisson(1., 200) - 1
+        expected = weights @ [2., 3.] + 3*cve
+        np.testing.assert_allclose(draws[:, 0, 0, 0], expected)
+        np.testing.assert_allclose(draws[:, 0, -1, 1], expected)
+        for row in rows:
+            row.update(minimum=1, budgets=list(range(21)))
+        result = summarize(rows, "m", ["a"], inference=True)
+        self.assertEqual(result["bootstrap_draws"], 10000)
+        self.assertEqual(result["points"]["10%"]["business_loss"]["policies"]["a"]["ratio_of_means"], 1.)
+
     def test_cost_and_holm(self):
         a = actions_for(load_named_scenario("ES"), "bundle")
         subsets = fixed_portfolios(a, 7, 50, 17)

@@ -11,8 +11,8 @@ PatchRank turns a dated software inventory into a patch plan that fits a mainten
 
 - **Compare interventions.** Rank unit-cost vulnerability patches or upgrade a component once at integer cost to clear all its findings.
 - **Audit the change.** Inspect route replacements, forwarding gateways (`f_e = 1`), foothold gating, and bounded cross-host service cascades behind each reduction.
-- **Plan under a cap.** Re-evaluate marginal benefits after each commitment, propose shared-edge pairs, guard integer upgrade budgets with a cost-bucketed beam, and benchmark against an exact threshold-knapsack index solver.
-- **Work offline.** Run deterministic experiments over day-sealed benchmarks, external Realized-KEV cohorts (2023-2025), and exact MulVAL/Homer Boolean path-union models without network access.
+- **Plan under a cap.** Re-evaluate marginal benefits after each commitment, propose m-way edge-clearing prefixes, guard integer upgrade budgets with a cost-bucketed beam, and benchmark against an exact threshold-knapsack index solver.
+- **Work offline.** Run deterministic experiments over day-sealed benchmarks, external Realized-KEV cohorts (2023-2025), and exact Homer Boolean path-union models without network access.
 
 ## 60-Second Quick Start
 
@@ -79,7 +79,7 @@ All base scenario fixtures are sealed at cutoff `2024-08-08`, complemented by an
 | SCADA | 7 | 10 | How do industrial control zones shape patch selection? |
 | Boutique | 15 | 34 | When does deeper dependency tracing help on a Kubernetes microservice call graph? |
 | Enterprise-120 (generated) | 120 | Seeded | Compare isolated pods, shared providers, one- and two-broker chains, and four-replica failover. |
-| Realized-120 (2023-2025) | 120 | Dated cohorts | Evaluate prospective pre-KEV and snapshot CVE pools against realized CISA KEV outcomes. |
+| Realized-120 (2023-2025) | 120 | Dated cohorts | Mix backlog and fresh disclosures, holding KEV labels out for window-new and all-365-day outcomes. |
 
 Start with [minimal_enclave.json](examples/minimal_enclave.json), read the [scenario guide](docs/scenario-format.md), and validate custom inventories against [scenario.schema.json](schemas/scenario.schema.json):
 
@@ -100,17 +100,17 @@ python -m unittest discover -s tests -v
 python experiments/v5_walkthrough.py
 python experiments/v5_suite.py --workers 6 --timing-workers 1
 python experiments/v5_arch_noise.py --workers 6
-python experiments/figures.py --results results --output results/figures
+python experiments/v5_figures.py
 ```
 
 | Research Question | Scope and Outputs under `results/` | Outcome Models |
 | :--- | :--- | :--- |
 | Walkthrough & Oracles | ES 55-finding ledger, BIND foothold audit, exhaustive 1,485-pair synergy, NP 2x2 factorial, and exact threshold-knapsack state counts (`v5_walkthrough.json`) | Exact index, M2, M3 |
-| RQ1: Baselines & 2x2 Factorial | Sequential vs. static comparators (`EPSS-Reachability-Seq`, `Homer-Hardening-Seq`, `Oracle-Index`) and `Pair x Beam` planner switches (`v5_r1_r2_baselines.json`, `v5_r3_factorial.json`) | M1, M2, M3 |
-| RQ2: External Outcomes & Alignment | 2023-2025 prospective and snapshot Realized-KEV cohorts, exact MulVAL/Homer path unions, and 500-portfolio fixed-cost Spearman alignment (`v5_r5_alignment.json`) | M1, M2, M3 |
-| RQ3: Service Architecture & Depth | Matched 24-consumer `1-Hop SPOF`, `1-Broker`, `2-Broker`, `4-Replica HA` (ideal and correlated failover faults), provider arc omission, and Online Boutique (`v5_rq3_architecture.json`) | M2, M3 |
-| RQ4: Pareto, Invariance & Noise | Sequential `lambda` frontier, `+60/+120` disconnected-host invariance, internal assumed breach, and `0%-30%` link/foothold error breakevens (`v5_r9_pareto_invariance.json`, `v5_rq4_noise_breach.json`) | M1, M2, M3 |
-| RQ5: Five-Level Runtime Scaling | Unloaded single-worker 5-level attribution at 2,000 assets, scaling from 10 to 10,000 assets, and `shared_chokepoint` / `dense_mesh` stress tests (`v5_r6_scaling.json`) | Exact incremental evaluator |
+| RQ1: Baselines & Planner Factorial | Sequential vs. static comparators (`EPSS-Reachability-Seq`, `Homer-Hardening-Seq`, `Oracle-Index`) and `Pair / m-way x Beam` planner switches (`v5_r1_r2_baselines.json`, `v5_r3_factorial.json`) | M1, M2, M3 |
+| RQ2: External Outcomes & Alignment | 12 quarterly mixed cohorts (2023-2025), seed-cluster plus positive-CVE jackknife inference, exact Homer path unions with primary CVSS probabilities, and 500-portfolio fixed-cost Spearman alignment (`v5_r5_alignment.json`) | M1, M2, M3 |
+| RQ3: Service Architecture & Depth | Matched 24-consumer `1-Hop SPOF`, `1-Broker`, `2-Broker`, `4-Replica HA` (ideal and correlated failover faults), provider arc omission, transfer misspecification, and Online Boutique (`v5_rq3_architecture.json`) | M2, M3 |
+| RQ4: Pareto, Invariance & Noise | Sequential `lambda` frontier, `+60/+120` disconnected-host invariance, pod-connected local-only drift, internal assumed breach, and `0%-30%` link/foothold error breakevens (`v5_r9_pareto_invariance.json`, `v5_rq4_noise_breach.json`) | M1, M2, M3 |
+| RQ5: Five-Level Runtime Scaling | Single-worker 5-level attribution at 2,000 assets, scaling from 10 to 10,000 assets, and `shared_chokepoint` / `dense_mesh` stress tests (`v5_r6_scaling.json`) | Exact incremental evaluator |
 
 Note: `EPSS-Reachability-Seq` and `EPSS-Reachability-Static` weight archived EPSS by analytical shortest-path reachability rather than a proprietary neural-logic model. `Homer-Hardening-Seq` (`experiments/homer_mulval.py`) implements exact Boolean conjunctive simple-path union evaluation and greedy sequential hardening following Homer et al. (2013).
 
@@ -118,7 +118,7 @@ Note: `EPSS-Reachability-Seq` and `EPSS-Reachability-Static` weight archived EPS
 
 PatchRank builds on the dual-graph vulnerability prioritization line introduced in [*VulRG: Multi-Level Explainable Vulnerability Patch Ranking for Complex Systems Using Graphs*](https://arxiv.org/abs/2502.11143) (the Python package retains the `vulrg` import name for compatibility).
 
-Compared with the initial static per-finding preprint, this codebase adds forwarding-aware transit semantics (`f_e in {0, 1}`), service-gated foothold eligibility, bounded cross-host availability cascades with replica failover groups, connected-asset baseline scaling with exact irrelevant-host invariance, a `2 x 2` guarded sequential portfolio planner (`Pair x Beam`), an exact route-skipping incremental evaluator, an exact threshold-knapsack fixed-budget reference solver, and multi-outcome evaluation across external Realized-KEV cohorts and exact MulVAL/Homer attack-graph path unions.
+Compared with the initial static per-finding preprint, this codebase adds forwarding-aware transit semantics (`f_e in {0, 1}`), service-gated foothold eligibility, bounded cross-host availability cascades with replica failover groups, connected-asset baseline scaling with exact disconnected-host invariance, a guarded sequential portfolio planner (`Pair / m-way x Beam`), an exact route-skipping incremental evaluator, an exact threshold-knapsack fixed-budget reference solver, and multi-outcome evaluation across external Realized-KEV cohorts and exact Homer path unions.
 
 ## Citation
 

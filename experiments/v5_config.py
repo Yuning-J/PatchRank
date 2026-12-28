@@ -10,6 +10,8 @@ PROTOCOL = json.loads(Path(__file__).with_name("protocol_v5.json").read_text(enc
 DEFAULTS = PROTOCOL["locked_default_model"]
 BUSINESS_ONLY = DEFAULTS["criticality_mode"] == "business_only"
 MAIN_CONFIG = Config(
+    planner_edge_floor=DEFAULTS["planner_edge_floor"],
+    edge_bundle_cap=DEFAULTS["edge_bundle_cap"],
     phi_mode=DEFAULTS["phi_mode"],
     uniform_centrality=BUSINESS_ONLY,
     criticality_weights=(0.0, 1.0) if BUSINESS_ONLY else (0.5, 0.5),

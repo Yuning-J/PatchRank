@@ -229,30 +229,40 @@ def static_order(model, actions):
     return tuple(sorted(actions, key=lambda a: (-scores[a.id], a.id)))
 
 
-def _bundle_for_edge(evaluator, edge, by_instance):
-    """Clear the two largest remaining alternatives on this particular link."""
+def clearing_prefixes(active, cap):
+    """Yield distinct owners at strict drops in descending above-floor strengths."""
+    owners = set()
+    emitted = 1
+    for i, (owner, strength) in enumerate(active, 1):
+        if owner is None or (cap is not None and i > cap):
+            break
+        owners.add(owner)
+        if len(owners) > emitted and (i == len(active) or active[i][1] < strength):
+            emitted = len(owners)
+            yield frozenset(owners)
+
+
+def _bundles_for_edge(evaluator, edge, by_instance, room=math.inf):
     if not evaluator.carries_exploit(edge):
-        return None
+        return
     model = evaluator.model
-    active = (key for key in model.edge_instances[edge] if key not in evaluator.state.patched)
-    first, second = next(active, None), next(active, None)
-    if second is None or model.exploit_values[second] <= model.links[edge].baseline:
-        return None
-    if first not in by_instance or second not in by_instance:
-        return None
-    pair = {by_instance[first], by_instance[second]}
-    return tuple(sorted(pair, key=lambda a: a.id)) if len(pair) == 2 else None
+    floor = model.edge_floor(edge)
+    active = [(by_instance.get(k), model.exploit_values[k]) for k in model.edge_instances[edge]
+              if k not in evaluator.state.patched and model.exploit_values[k] > floor]
+    for owners in clearing_prefixes(active, model.config.edge_bundle_cap):
+        if _cost(owners) > room:
+            break
+        yield tuple(sorted(owners, key=lambda a: a.id))
 
 
-def _edge_bundles(evaluator, actions):
-    """Group actions clearing the two largest eligible target exploit alternatives."""
+def _edge_bundles(evaluator, actions, room=math.inf):
     by_instance = {key: action for action in actions for key in action.instances}
     seen = set()
     for edge in sorted(evaluator.active_exploit_edges):
-        pair = _bundle_for_edge(evaluator, edge, by_instance)
-        if pair is not None and pair not in seen:
-            seen.add(pair)
-            yield pair
+        for bundle in _bundles_for_edge(evaluator, edge, by_instance, room):
+            if bundle not in seen:
+                seen.add(bundle)
+                yield bundle
 
 
 def _step_candidates(evaluator, actions, room, synergy):
@@ -262,9 +272,7 @@ def _step_candidates(evaluator, actions, room, synergy):
     for action in feasible:
         candidates.append((action,))
     if synergy:
-        for bundle in _edge_bundles(evaluator, feasible):
-            if _cost(bundle) <= room:
-                candidates.append(bundle)
+        candidates.extend(_edge_bundles(evaluator, feasible, room))
     return candidates
 
 
@@ -327,18 +335,15 @@ def _ratio_extend(evaluator, remaining, available_budget, synergy):
         heapq.heappush(heap, (-ratio, ids, ver, candidate, cost))
 
     def refresh_bundles(edges):
-        # One action pair can be supported by several links. Remove it only
-        # after checking every changed link, retaining any unchanged support.
+        # A bundle can retain support on an unchanged link.
         changed = set()
         for edge in edges:
-            previous = active_bundles.pop(edge, None)
-            if previous:
-                changed.add(previous)
-            pair = _bundle_for_edge(evaluator, edge, by_instance)
-            if pair and _cost(pair) <= available_budget:
-                active_bundles[edge] = pair
-                changed.add(pair)
-        supported = set(active_bundles.values())
+            changed.update(active_bundles.pop(edge, ()))
+            current = set(_bundles_for_edge(evaluator, edge, by_instance, available_budget))
+            if current:
+                active_bundles[edge] = current
+                changed.update(current)
+        supported = set().union(*active_bundles.values())
         for pair in changed:
             if pair in supported:
                 push(pair)
@@ -505,9 +510,8 @@ def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=T
                 if len(tail_open) > EXHAUSTIVE_INVENTORY:
                     pool_singles = _shortlist(prefix_fork, [(a,) for a in tail_open if a.cost <= tail_room], 36)
                     pool_ids = {a.id for step in pool_singles for a in step}
-                    for bundle in _edge_bundles(prefix_fork, tail_open):
-                        if _cost(bundle) <= tail_room:
-                            pool_ids.update(a.id for a in bundle)
+                    for bundle in _edge_bundles(prefix_fork, tail_open, tail_room):
+                        pool_ids.update(a.id for a in bundle)
                     tail_open = [a for a in tail_open if a.id in pool_ids]
                 if tail_open:
                     tail = _bucketed_beam_extend(prefix_fork, tail_open, tail_room, synergy=synergy)
@@ -604,7 +608,7 @@ def _network_drops(model, targets, alternatives, masks):
         def weight(x):
             return -math.log(model.edge_probability(link, x))
 
-        values = np.full(len(masks), weight(link.baseline))
+        values = np.full(len(masks), weight(model.edge_floor(link)))
         for bit, value in reversed(choices):
             if bit:
                 values[(masks & bit) == 0] = weight(value)
@@ -690,7 +694,7 @@ def _pod_inputs(model, targets, actions):
         choices = {}
         for v in model.edge_instances[e]:
             value = model.exploit_values[v]
-            if value <= model.links[e].baseline:
+            if value <= model.edge_floor(e):
                 break
             bit = owner.get(v, 0)
             choices.setdefault(bit, value)

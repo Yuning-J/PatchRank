@@ -10,6 +10,12 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 import numpy as np
 
+from pathlib import Path
+import sys
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from experiments.v5_config import (AREA, C, L, DEPTH, DESIGNS, ENTERPRISE, FACTORS, HOMER,
                                    MAIN, REACH, ROOT, Data, one, residual)
 
@@ -152,7 +158,7 @@ def architecture(d):
     text(285, 76, r"Four-level closure  $< 10^{-14}$  (all actions)", 7.0)
     for x, w, caption, lines in [
             (12, 152, "Route-skipping certificate", ["Skip unaffected target routes", "Exact exposure reuse"]),
-            (178, 151, "Guarded planner  /  2 × 2", ["Pair synergy  ×  cost beam", "Nested budget commitments"]),
+            (178, 151, "Guarded planner  /  m-way", ["Edge clearing  ×  cost beam", "Nested budget commitments"]),
             (343, 160, "Threshold-knapsack oracle", ["Block edge-threshold states", "Exact 0/1 DP convolution"])]:
         box(x, 8, w, 35, "white")
         text(x+6, 35, caption, 7.2, color=BLUE, weight="bold")
@@ -177,61 +183,61 @@ def comparison(d):
         budget(ax)
         ax.set_xticks([0, 10, 20, 40, 60, 80, 100])
         legend(ax, loc="upper right", fontsize=5.9)
-    settings = [(ENTERPRISE, "instance", "5%"), ("ES", "instance", "10%"), ("Stress-120", "bundle", "10%")]
+    settings = [(ENTERPRISE, "instance", "5%"), ("ES", "instance", "10%"), ("Stress-120", "bundle", "10%"),
+                ("Stress-3Way", "instance", "10%")]
     for ax, key, letter, name in [(c, C, "c", "Compromise"), (e, L, "d", "Loss")]:
-        title(ax, letter, name+"  /  pair and beam switches")
+        title(ax, letter, name+"  /  edge clearing and beam")
         rows = [(one(d.factors, inventory=n, mode=m, model="M3"), k) for n, m, k in settings]
-        bars(ax, ["Ent-120 (5%)", "ES (10%)", "Stress (10%)"],
+        bars(ax, ["Ent. 5%", "ES 10%", "Stress 10%", "3-way 10%"],
              [(p, [residual(r, k, key, p) for r, k in rows]) for p in FACTORS],
-             [SKY, GOLD, GREEN, RED, BLUE])
+             [SKY, GOLD, GREEN, RED, PURPLE, INK, BLUE])
         ax.set_ylabel("Residual")
-        ax.set_ylim(0, 1.32)
+        ax.set_ylim(0, 1.65)
         legend(ax, ncol=3, loc="upper center", fontsize=5.7)
     return fig
 
 
 def external(d):
-    fig = figure(2.30)
-    g = fig.add_gridspec(1, 3, width_ratios=[1, 1, 1.18])
-    rows = [d.baseline("Realized-120", "M1_"+m) for m in ("prospective_0.002", "snapshot_0.002_shared")]
-    rows.append(d.baseline(model="M2_epss"))
-    for i, key in enumerate(("10%", "20%")):
-        ax = fig.add_subplot(g[0, i])
-        title(ax, "ab"[i], f"Budget {key}  /  M1, M2")
-        labels = ["Pre\nC", "Pre\nL", "Snap\nC", "Snap\nL", "M2\nC", "M2\nL"]
+    fig = figure(3.24)
+    a, b, c, e = fig.subplots(2, 2).flat
+    rows = [d.baseline("Realized-120", m) for m in ("M1_new_0.002", "M1_all_0.002")]
+    rows.append(d.baseline(model="M2_cvss"))
+    for ax, key, letter in ((a, "10%", "a"), (b, "20%", "b")):
+        title(ax, letter, f"{key}  /  Mixed M1 and M2 (Homer-CVSS)")
+        labels = ["New C", "New L", "All C", "All L", "M2 C", "M2 L"]
         bars(ax, labels, [(p, [residual(row, key, end, p) for row in rows for end in (C, L)])
                           for p in (MAIN, REACH, HOMER, "EPSS")])
-        if i == 0:
-            ax.set_ylabel("Residual fraction")
-        ax.set_ylim(0, 1.36)
-        legend(ax, loc="upper center", fontsize=5.5, ncol=2)
-    ax = fig.add_subplot(g[0, 2])
-    title(ax, "c", "Fixed-cost Spearman")
-    for j, endpoint in enumerate((C, L)):
-        groups = [one(d.align["alignment"], model=m, fraction=f, mode="instance", endpoint=endpoint)
-                  for m in ("M1_snapshot_0.002", "M2_epss", "M3") for f in (.1, .2)]
-        color = [BLUE, RED][j]
-        positions = np.arange(6)+(j-.5)*.33
-        values = [[s["rho"] for s in r["samples"] if s["rho"] is not None] for r in groups]
-        ax.boxplot(values, positions=positions, widths=.23, patch_artist=True, showfliers=False,
-                   boxprops=dict(facecolor=color, edgecolor=color, alpha=.25), medianprops=dict(color=INK),
-                   whiskerprops=dict(color=color), capprops=dict(color=color))
-        for x, data in zip(positions, values):
-            ax.scatter(x+np.linspace(-.07, .07, len(data)), data, s=3, color=color)
-    ax.set_xticks(range(6), [f"{m}\n{f}%" for m in ("M1", "M2", "M3") for f in (10, 20)])
-    ax.set_ylabel(r"Spearman $\rho_s$")
-    ax.set_ylim(-.05, 1.25)
-    ax.legend(handles=[Line2D([], [], color=c, label=n) for c, n in
-                       [(BLUE, "Compromise"), (RED, "Loss")]],
-              ncol=2, loc="upper center", frameon=False, fontsize=6.0)
+        ax.set_ylabel("Residual fraction")
+        ax.set_ylim(0, 1.46)
+        legend(ax, loc="upper center", fontsize=5.8, ncol=2)
+    title(c, "c", "M1 window-new KEV  /  12 quarters")
+    for j, design in enumerate(("Realized-120", "Realized-120 (1-Broker)")):
+        quarters = d.baseline(design, "M1_new_0.002")["by_quarter"]
+        line(c, range(12), [residual(row, AREA) for row in quarters.values()], j, ["Isolated", "1-Broker"][j])
+    c.set_xticks(range(0, 12, 2), [q[2:] for q in list(quarters)[::2]])
+    c.set_xlabel("Observation quarter")
+    c.set_ylabel("Loss AURC")
+    c.margins(y=.25)
+    legend(c, loc="best", fontsize=6, ncol=2)
+    title(e, "d", "Planner floor and network activity")
+    for j, (design, model) in enumerate((("isolated", "M1_new_0.002"), (ENTERPRISE, "M3"))):
+        arms = [r for r in d.base["floor_sensitivity"] if r["design"] == design and r["model"] == model]
+        for i, (key, label) in enumerate((("above_pct", "above floor"), ("positive_pct", "active"))):
+            line(e, range(4), [r[key] for r in arms], 2*j+i, ["M1", "Ent."][j]+" "+label)
+    e.set_xticks(range(4), ["Fixture", "0.01", "0.001", "0"])
+    e.set_xlabel("Planner edge floor")
+    e.set_ylabel("Findings / actions (%)")
+    e.set_ylim(-3, 152)
+    e.set_yticks([0, 25, 50, 75, 100])
+    legend(e, loc="upper center", ncol=2, fontsize=5.8)
     return fig
 
 
 def service(d):
     fig = figure(3.55)
     a, b, c, e = fig.subplots(2, 2).flat
-    title(a, "a", "Business loss  /  24 consumers")
-    names = list(DESIGNS)[:-1]
+    title(a, "a", "Business loss  /  eight designs")
+    names = [*DESIGNS, "Boutique"]
     for i, p in enumerate((MAIN, REACH, HOMER)):
         for j, k in enumerate(("10%", "20%")):
             x = [residual(d.design(n), k, L, p) for n in names]
@@ -240,17 +246,18 @@ def service(d):
                       facecolors=COLORS[i] if not j else "white", lw=.85, label=p if not j else None)
             if j:
                 a.hlines(y, x, [residual(d.design(n), "10%", L, p) for n in names], colors=COLORS[i], lw=.75)
-    a.set_yticks(range(6), [DESIGNS[n] for n in names])
-    a.set_ylim(5.6, -2.55)
+    a.set_yticks(range(len(names)), [DESIGNS.get(n, n) for n in names])
+    a.set_ylim(7.7, -3.9)
     a.set_xlabel("Residual loss (solid 10%, open 20%)")
     legend(a, loc="upper right", fontsize=5.8)
-    title(b, "b", "Cascade horizon  /  20% budget")
-    for i, design in enumerate(("shared_transitive", "shared_two_brokers")):
-        line(b, range(4), [residual(d.design(design), "20%", L, p) for p in DEPTH], i, DESIGNS[design])
-    b.set_xticks(range(4))
-    b.set_xlabel("Dependency hops H")
+    title(b, "b", "1-Broker  /  M2 (Homer-CVSS)")
+    for i, p in enumerate((MAIN, "VulRG-0.75", SEQ_ATTACK, REACH)):
+        r = d.design("shared_transitive", model="M2_cvss")
+        label = "VulRG-0.75 (λ=0.75)" if i == 1 else p
+        line(b, BUDGET[:9], r["trajectories"][p][L][:9], i, label)
+    b.set_xlabel("Patch budget (%)")
     b.set_ylabel("Residual loss")
-    legend(b, fontsize=6.2)
+    legend(b, fontsize=5.8)
     title(c, "c", "2-Broker  /  budget dependence")
     r = d.design("shared_two_brokers")["trajectories"]
     c.axhline(0, color=INK, lw=.7)
@@ -343,17 +350,20 @@ def pareto(d):
     a.set_xlabel("Residual compromise")
     a.set_ylabel("Residual loss")
     legend(a, loc="upper right", fontsize=5.3)
-    title(b, "b", "Irrelevant hosts")
+    title(b, "b", "Local-only hosts")
     for i, (setting, label) in enumerate([("connected_uniform", "Connected+BizOnly"),
                                             ("global", "Global+3Cent"), ("connected_local", "Connected+Local")]):
-        rows = [r for r in d.front["invariance"] if r["setting"] == setting]
+        rows = [r for r in d.front["invariance"] if r["setting"] == setting and r["attachment"] == "disconnected"]
         b.plot([r["added"] for r in rows], [r["mean_tau"] for r in rows],
                color=COLORS[i], marker=MARKS[i], ms=4.5-i*.7, ls=DASH[i], label=label,
                mfc="white" if i == 0 else COLORS[i])
-    b.set_xticks([0, 60, 120])
-    b.set_xlabel("Added isolated hosts")
+    attached = [r for r in d.front["invariance"] if r["attachment"] == "connected_local_only"
+                and r["setting"] == "connected_uniform"]
+    line(b, [0, 30, 60], [1.] + [r["mean_tau"] for r in attached], 3, "Pod + BizOnly")
+    b.set_xticks([0, 30, 60, 120])
+    b.set_xlabel("Additional hosts")
     b.set_ylabel("Mean Kendall τ")
-    b.set_ylim(.995, 1.0029)
+    b.set_ylim(bottom=min(.995, b.get_ylim()[0])-.004, top=1.002)
     b.yaxis.set_major_formatter("{x:.3f}")
     legend(b, loc="lower left", fontsize=5.5)
     title(c, "c", "Parameter & Dirichlet stability")
@@ -373,7 +383,7 @@ def pareto(d):
 
 
 def breach(d):
-    fig = figure(3.35)
+    fig = figure(3.30)
     axes = fig.subplots(2, 2)
     for j, name in enumerate(("ES", ENTERPRISE)):
         a = axes[0, j]
@@ -446,7 +456,7 @@ def scaling(d):
     right.scatter(x+.18, [r["peak_rss_bytes"]/2**20 for r in rows], marker="D", color=RED, s=22)
     right.set_ylabel("Peak RSS (MiB)", color=RED)
     right.tick_params(axis="y", colors=RED)
-    right.set_ylim(0, 620)
+    right.set_ylim(0, max(620, 1.1*max(r["peak_rss_bytes"]/2**20 for r in rows)))
     return fig
 
 
@@ -469,3 +479,7 @@ def render(results, output=None):
                          ("rq3_cases_boutique", cases), ("rq4_pareto_invariance", pareto),
                          ("rq4_breach_noise", breach), ("rq5_scalability", scaling)):
             save(fn(data), folder, name)
+
+
+if __name__ == "__main__":
+    render(ROOT / "results")

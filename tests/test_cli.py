@@ -207,6 +207,9 @@ class PublicApiTests(unittest.TestCase):
         from vulrg import Config
         locked = Config(prior="Pure-EPSS", phi_mode="connected",
                         uniform_centrality=True, criticality_weights=(0.0, 1.0))
+        self.assertEqual(locked.network_mix, .5)
+        self.assertIsNone(locked.planner_edge_floor)
+        self.assertIsNone(locked.edge_bundle_cap)
         api_plan = plan_portfolio("Boutique", mode="bundle", budget=0.25, config=locked, include_oracle=True)
         self.assertEqual(api_plan["prior"], "Pure-EPSS")
         cli_plan = cli("plan", "--scenario", "Boutique", "--mode", "bundle", "--prior", "Pure-EPSS",

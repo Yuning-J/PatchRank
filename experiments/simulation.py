@@ -6,6 +6,9 @@ import numpy as np
 from vulrg.scenario import EXT, can_gain_foothold, can_remotely_disrupt, group
 
 
+RULE_STRENGTHS = dict(ER=.71, NR=.49, IR=.39, DR=.31, SR=.52, SCR=.22)
+
+
 class Simulator:
     """Independent Bernoulli reachability and service interruption process.
 
@@ -18,7 +21,8 @@ class Simulator:
     def __init__(self, scenario, seed, trials=5000, max_hops=12, internal_foothold_prob=0.0,
                  link_mitigation_overrides=None, dep_mitigation_overrides=None, *,
                  susceptibility_mode: str = "default", hop_decay: float = .86,
-                 failover_failure_prob: float = 0., common_cause_prob: float = 0.):
+                 failover_failure_prob: float = 0., common_cause_prob: float = 0.,
+                 transfer_rates=None):
         if not all(0 <= x <= 1 for x in (hop_decay, failover_failure_prob, common_cause_prob)):
             raise ValueError("Decay and failure probabilities must be in [0, 1]")
         if susceptibility_mode not in ("default", "linear_epss", "kev_heavy"):
@@ -83,12 +87,12 @@ class Simulator:
         self.background = self._draw(np.array([.28 * e.baseline ** .8 for e in scenario.links]))
         self.forwarding = np.array([255 if e.forwarding else 0 for e in scenario.links], dtype=np.uint8)
         # Bernoulli live dependencies, independently parameterized by service type.
-        strength = dict(ER=.71, NR=.49, IR=.39, DR=.31, SR=.52, SCR=.22)
+        strength = RULE_STRENGTHS
         deps = dep_mitigation_overrides or {}
         self.cascade = self._draw(np.array([
-            max(strength[r] for r in e.rules)
+            (max(strength[r] for r in e.rules) if transfer_rates is None else transfer_rates[i])
             * min(e.mitigation, deps.get((e.prerequisite, e.dependent), e.mitigation)) ** .6
-            for e in scenario.dependencies]))
+            for i, e in enumerate(scenario.dependencies)]))
         self.initial_footholds = None
         if internal_foothold_prob > 0:
             eligible = np.flatnonzero(~self.critical)

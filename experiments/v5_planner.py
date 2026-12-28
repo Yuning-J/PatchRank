@@ -10,7 +10,7 @@ from vulrg.paths import yen
 import networkx as nx
 
 from vulrg.optimizer import (BEAM_WIDTH, CANDIDATE_CAP, EXHAUSTIVE_INVENTORY, TAIL_BEAM_BUDGET,
-                              _cost, _patches, ordered_extend)
+                              _cost, _patches, clearing_prefixes, ordered_extend)
 from vulrg.scenario import EXT
 
 
@@ -31,7 +31,7 @@ def reachability(model, patched=()):
         v = model.scenario.vulnerabilities
         signal = max((v[k].epss or 0. for k in model.edge_instances[pair] if k not in patched), default=0.)
         access = link.access * link.mitigation
-        end = -log(max(1e-6, access * max(signal, link.baseline)))
+        end = -log(max(1e-6, access * max(signal, model.edge_floor(link))))
         g.edges[pair].update(end=end, weight=-log(max(1e-6, access)) if pair in model.forwarding_weights else end)
     forward = nx.single_source_dijkstra_path_length(g, EXT)
     influence = dict.fromkeys(model.scenario.assets, 0.)
@@ -71,7 +71,7 @@ def reachability_schedule(model, actions, budgets, initial=()):
         g.add_nodes_from((EXT, *sorted(blocks[i])))
         g.add_edges_from(edges[i])
         from types import SimpleNamespace
-        sub = SimpleNamespace(network_graph=g, links={e: model.links[e] for e in edges[i]},
+        sub = SimpleNamespace(network_graph=g, edge_floor=model.edge_floor, links={e: model.links[e] for e in edges[i]},
                               edge_instances=model.edge_instances, forwarding_weights=model.forwarding_weights,
                               targets=[t for t in model.targets if t in blocks[i]],
                               criticality=model.criticality,
@@ -110,7 +110,7 @@ def _possible_routes(model, target):
     upper = {}
     for e in model.target_edges[target]:
         link = model.links[e]
-        weight = -log(model.edge_probability(link, link.baseline))
+        weight = -log(model.edge_probability(link, model.edge_floor(link)))
         upper[e] = weight if e[1] == target else model.transit_weight(e, weight)
     worst = yen(graph, upper, EXT, target, model.config.k)
     if len(worst) < model.config.k:
@@ -181,16 +181,18 @@ class Planner:
         owner = {k: b for a, b in self.bits.items() for k in a.instances}
         choices = {}
         self.pairs = {}
+        self.cap = model.config.edge_bundle_cap
         self.terms = defaultdict(list)
         self.direct = {}
         for edge, keys in model.edge_instances.items():
             link = model.links[edge]
-            values = [(owner[k], model.edge_probability(link, model.exploit_values[k]))
-                      for k in keys if k in owner and model.exploit_values[k] > link.baseline]
+            active = [(owner.get(k, 0), model.exploit_values[k]) for k in keys
+                      if model.exploit_values[k] > model.edge_floor(link)]
+            values = [(bit, model.edge_probability(link, strength)) for bit, strength in active]
             if values:
-                choices[edge] = values + [(0, model.edge_probability(link, link.baseline))]
+                choices[edge] = values + [(0, model.edge_probability(link, model.edge_floor(link)))]
             if len(values) >= 2:
-                self.pairs[edge] = tuple(b for b, _ in values)
+                self.pairs[edge] = active
         self.support = defaultdict(list)
         routes = {}
         for t in model.targets:
@@ -247,10 +249,10 @@ class Planner:
                     link = model.links[e]
                     options = []
                     for k in model.edge_instances[e]:
-                        if k in owner and model.exploit_values[k] > link.baseline:
-                            mask |= owner[k]
-                            options.append((owner[k], -log(model.edge_probability(link, model.exploit_values[k]))))
-                    links.append(options + [(0, -log(model.edge_probability(link, link.baseline)))])
+                        if model.exploit_values[k] > model.edge_floor(link):
+                            mask |= owner.get(k, 0)
+                            options.append((owner.get(k, 0), -log(model.edge_probability(link, model.exploit_values[k]))))
+                    links.append(options + [(0, -log(model.edge_probability(link, model.edge_floor(link))))])
                 routes.append((tuple(p), links, edge in set(pairwise(p))))
             if not any(hit for _, _, hit in routes):
                 continue
@@ -296,20 +298,15 @@ class Planner:
         if pair:
             seen = set()
             for edge, check in self.active.items():
-                first = 0
-                for bit in self.pairs[edge]:
-                    if bit & state:
+                active = [(bit if bit in pool else None, strength)
+                          for bit, strength in self.pairs[edge] if not bit & state]
+                for owners in clearing_prefixes(active, self.cap):
+                    step = sum(owners)  # distinct powers of two
+                    if step in seen or (check and not check[1](state & check[0])):
                         continue
-                    if not first:
-                        first = bit
-                        continue
-                    step = bit | first
-                    if (first != bit and first in pool and bit in pool and step not in seen
-                            and (not check or check[1](state & check[0]))):
-                        self.ids[step] = tuple(sorted((bit.bit_length()-1, first.bit_length()-1)))
-                        seen.add(step)
-                        steps.append(step)
-                    break
+                    self.ids[step] = tuple(b.bit_length()-1 for b in bits_of(step))
+                    seen.add(step)
+                    steps.append(step)
         out = []
         for step in steps:
             mask, fn, price, ids = self.lookup.get(step) or self._step(step)
@@ -376,7 +373,7 @@ class Planner:
             singles = [x for x in rows if len(x[2]) == 1]
             tail = {x[4] for x in shortlist(singles, 36)}
             for x in rows:
-                if len(x[2]) == 2:
+                if len(x[2]) >= 2:
                     tail.update(bits_of(x[4]))
         buckets = defaultdict(dict)
         buckets[spent][start] = prefix

@@ -32,7 +32,7 @@ def _ep_ss_topology(model):
     for (u, v), edge in model.links.items():
         signal = max((model.scenario.vulnerabilities[key].epss or 0
                       for key in model.edge_instances[u, v]), default=0)
-        factor = max(edge.baseline, signal)
+        factor = max(model.edge_floor(edge), signal)
         base = edge.access * edge.mitigation
         graph[u][v]["terminal"] = -math.log(max(1e-6, base * factor))
         transit = 1. if forwarding and edge.forwarding else factor

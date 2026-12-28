@@ -134,6 +134,33 @@ class PriorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             likelihood(self.vuln, "invalid")
 
+    def test_planner_floor_consistency(self):
+        from experiments.v5_planner import Planner, reachability_schedule
+        for option in (dict(planner_edge_floor=-.1), dict(planner_edge_floor=.151),
+                       dict(edge_bundle_cap=1), dict(edge_bundle_cap=2.5)):
+            with self.assertRaises(ValueError):
+                Config(**option)
+        s = load_named_scenario("NP-1")
+        physical = tuple(e.baseline for e in s.links)
+        actions = actions_for(s)
+        for floor in (None, .01, .001, 0.):
+            model = RiskModel(s, Config(prior="Pure-EPSS", planner_edge_floor=floor))
+            planner = Planner(model, actions)
+            for e, link in model.links.items():
+                self.assertEqual(model.edge_floor(e), model.edge_floor(link))
+                self.assertEqual(model.edge_floor(e), link.baseline if floor is None else floor)
+                self.assertGreaterEqual(model.edge_probability(link, 0.), 1e-6)
+            ev, state = IncrementalEvaluator(model), 0
+            for a in actions:
+                b = planner.bits[a]
+                self.assertAlmostEqual(planner.gain(state, b, .5), ev.marginal(a.instances).total, places=12)
+                self.assertEqual(ev.apply(a.instances), model.full(ev.state.patched))
+                state |= b
+            self.assertEqual(exact_oracle_portfolios(model, actions, [1, 3]),
+                             oracle_portfolios(model, actions, [1, 3]))
+            self.assertEqual(len(reachability_schedule(model, actions, [3])[0]), 3)
+        self.assertEqual(tuple(e.baseline for e in s.links), physical)
+
     def test_config_rejects_invalid_weights_and_paths(self):
         for parameters in ({"el_weights": (.1, .1, .1)}, {"k": 0}, {"scope_bonus": -1},
                            {"propagation_weights": (.5, float("nan"))},

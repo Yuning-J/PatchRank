@@ -18,7 +18,7 @@ def dual(row, label, policy):
 
 
 def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkthrough, architecture, stress):
-    lines = ["# Empirical audit v5.1", "",
+    lines = ["# Empirical audit v5.2.0", "",
              "The locked protocol specifies hypotheses and multiplicity control. It gives no pass thresholds. "
              "The decisions below use a two-sided 5% family level for primary tests and descriptive comparisons "
              "for the remaining questions.", "",
@@ -46,7 +46,7 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
               f"superadditive combinations.", ""]
     table(["Decision", "Ranks", "Gain", "M2 compromise / loss", "M3 compromise / loss"],
           [[k, ", ".join(map(str, v["ranks"])), number(v["joint"])] +
-           [" / ".join(number(v[m][e]) for e in ENDPOINTS) for m in ("M2_epss", "M3")]
+           [" / ".join(number(v[m][e]) for e in ENDPOINTS) for m in ("M2_cvss", "M3")]
            for k in ("top2", "direct_b2", "rolling_b1_b2") for v in [pairs[k]]])
     table(["Topology", "Aligned index", "Own scale"],
           [[r["topology"], number(r["risk_common_scale"]), number(r["own_scale"])]
@@ -58,26 +58,27 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     multi = [r for r in baseline["results"] if r["systems"] > 1]
     lines += ["## R1 and R2. Comparative residuals", "",
               "VulRG-Seq uses Pure-EPSS, connected scaling and business criticality. M1 uses 2,000 shared CVE trials. "
-              "The shared slice forces the same known-KEV prefix in EPSS per cost order. "
-              "M2 uses exact path unions. Homer hardening evaluates its own critical objective on M2 with EPSS. "
+              "Only the KEV-prefix supplement exposes known KEV. "
+              "Primary M2 uses exact path unions with CVSS probabilities. Homer hardening evaluates its own critical objective on M2 with EPSS. "
               "M3 uses 5,000 common trials. The synthetic fleet assignments do not establish enterprise incidence.", ""]
     table(["Inventory", "Mode", "Model", "5%", "10%", "20%", "Area"],
           [label(r)+[dual(r, x, SEQ[0]) for x in LABELS] for r in multi])
     source = baseline["realized"]["source_selection"]
     lines += ["### External outcome coverage", "",
-              "Counts describe the source pools before role sampling. Most snapshot positives were already "
-              "known at observation. The prospective cohorts exclude known cases and use the observation "
-              "date of each disclosure. The two slices answer different questions.", ""]
-    table(["Year", "Snapshot CVEs", "Known KEV", "New KEV", "Prospective CVEs", "Prospective positives"],
-          [[year, a["included"], a["included_kev_known_at_t0"], a["included_kev_post_t0"],
-            b["included"], b["realized_prospective_kev_365d"]]
-           for year in baseline["realized"]["years"]
-           for a, b in [(source["snapshot_" + year], source["prospective_" + year])]])
+              "Each quarter combines backlog with fresh disclosures across 20 topology seeds and three placements. "
+              "The following counts precede placement. New KEV excludes records known at cutoff.", ""]
+    table(["Quarter", "Matched", "Fresh", "Known KEV", "New KEV", "All KEV"],
+          [[q] + [source[q][key] for key in ("included", "fresh_12m", "kev_known_t0", "kev_new_365d", "kev_all_365d")]
+           for q in baseline["realized"]["quarters"]])
+    table(["Design", "Slice", "Systems", "With positive CVEs", "Unique positive CVEs", "Valid loss draws"],
+          [[r["design"], r["model"], r["systems"], r["snapshots_with_positive"],
+            r["positive_cve_clusters"], r["points"]["10%"][ENDPOINTS[1]]["policies"][SEQ[1]]["valid_draws"]]
+           for r in multi if "positive_cve_clusters" in r])
     lines += ["### Primary paired tests", "",
               "Each cell counts significantly lower / indistinguishable / significantly higher residuals "
               "against four sequential comparators on two endpoints. Holm correction is separate for each "
               "inventory, model, action mode and budget. Intervals and p-values use 10,000 paired seed resamples. "
-              "Years with the same topology seed move together.", ""]
+              "M1 shares seed weights across quarters and adds centered Poisson weights on global CVE influences.", ""]
     counts = Counter()
 
     def tally(row, label):
@@ -107,9 +108,9 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     table(["Model", "Comparator", "Compromise", "Loss"],
           [[r["model"], policy] + [contrast(r["points"]["20%"][e]["policies"][policy]) for e in ENDPOINTS]
            for r in multi if r["mode"] == "instance" and r["primary_holm"]
-           and r["model"] in ("M3", "M2_epss", "M1_snapshot_0.002", "M1_prospective_0.002")
+           and r["model"] in ("M3", "M2_cvss", "M1_new_0.002")
            for policy in SEQ[1:]])
-    focal = [r for r in multi if r["model"] in ("M1_snapshot_0.002", "M2_epss", "M3")]
+    focal = [r for r in multi if r["model"] in ("M1_new_0.002", "M2_cvss", "M3")]
     table(["Inventory", "Mode", "Model", "Best compromise at 20%", "Best loss at 20%", "Static area", "Index oracle area"],
           [label(r)+[min(r["points"]["20%"][e]["policies"], key=lambda k:
                     r["points"]["20%"][e]["policies"][k]["ratio_of_means"]) for e in ENDPOINTS]
@@ -122,20 +123,21 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
               "planning trials for that oracle.", "", "### Individual cases", ""]
     table(["Case", "Mode", "Model", "5%", "10%", "20%", "Area", "Outcome oracle area"],
           [label(r)+[dual(r, x, SEQ[0]) for x in LABELS]+[dual(r, LABELS[-1], "Oracle-Opt")]
-           for r in baseline["results"] if r["systems"] == 1 and r["model"] in ("M2_epss", "M3")])
+           for r in baseline["results"] if r["systems"] == 1 and r["model"] in ("M2_cvss", "M3")])
     lines += ["OpenPLC appears only in the supplement block of the baseline results.", "",
               "## R3. Planner decomposition", "",
               "The pair and beam columns average the change in area from enabling each switch across the "
               "two states of the other switch. Negative values indicate improvement.", ""]
     rows = []
     for r in factorial["results"]:
-        if r["systems"] == 1 or r["model"] not in ("M3", "M2_epss", "M1_snapshot_0.002"):
+        if r["systems"] == 1 or r["model"] not in ("M3", "M2_cvss", "M1_new_0.002"):
             continue
         point = r["points"][LABELS[-1]]
         effects = [" / ".join(number(point[e]["effects"][k]) for e in ENDPOINTS)
                    for k in ("pair", "beam", "interaction")]
-        rows.append(label(r)+[dual(r, LABELS[-1], k) for k in ("Seq-Greedy", "Seq+Pair+Beam")]+effects)
-    table(["Inventory", "Mode", "Model", "Greedy", "Full", "Pair", "Beam", "Interaction"], rows)
+        rows.append(label(r)+[dual(r, LABELS[-1], k) for k in
+                              ("Seq-Greedy", "Seq+Pair+Beam", "Seq+mWay+Beam")]+effects)
+    table(["Inventory", "Mode", "Model", "Greedy", "Pair + beam", "m-way + beam", "Pair", "Beam", "Interaction"], rows)
     stress_case = next(r for r in factorial["results"] if r["inventory"] == "Stress-120"
                   and r["mode"] == "bundle" and r["model"] == "M3")
     point = stress_case["points"][LABELS[-1]]
@@ -145,7 +147,7 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
         "## R5. Matched expenditure", "",
         "Each seed contributes 500 random portfolios at exactly the specified cost. With constant spending, "
         "partial rank correlation reduces to ordinary Spearman correlation. IQR gives the quartile endpoints. "
-        "Constant outcomes are excluded. M1 uses the 2024 snapshot at background probability 0.002.", ""]
+        "Constant outcomes are excluded. M1 alignment uses the first placement of 2024-Q1 at background probability 0.002.", ""]
     table(["Model", "Mode", "Budget", "Endpoint", "Valid seeds", "Mean", "IQR"],
           [[r["model"], r["mode"], f'{r["fraction"]:.0%}', r["endpoint"], r["valid"], number(r["mean"]),
             ", ".join(map(number, r["iqr"])) if r["iqr"] else "N/A"] for r in alignment["alignment"]])
@@ -163,7 +165,7 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
               "The trace separates local and scaled network gaps and records both M3 outcomes.", "",
               "## R6. Timing and memory", "",
               "Each sample starts a fresh process on the same machine. Three repeats through 1,000 assets, two at 2,000 "
-              "and one above, with one run for full and unaccelerated ranking. Timing uses one worker after other pools exit. "
+              "and one above, with one run for full and unaccelerated ranking. Timing uses one worker. Concurrent computational load can affect elapsed times. "
               "Peak memory is the maximum process RSS. Portfolio rows use a 20% unit-cost ceiling. "
               "The total includes model construction and selection.", ""]
     table(["Assets", "Topology", "Level", "Build s", "Rank s", "Select s", "Total s", "Peak MiB"],
@@ -203,8 +205,8 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     table(["Model", "Sum area", "Host noisy OR area"],
           [[r["model"], dual(r, LABELS[-1], SEQ[0]), dual(r, LABELS[-1], "noisy_or")]
            for r in diagnostics["rollup"]])
-    table(["Scale and centrality", "Added", "Mean tau", "Max shift", "Jaccard 5%, 10%, 20%"],
-          [[r["setting"], r["added"], number(r["mean_tau"]), f'{r["max_score_shift"]:.3g}',
+    table(["Scale and centrality", "Attachment", "Added", "Mean tau", "Max shift", "Jaccard 5%, 10%, 20%"],
+          [[r["setting"], r["attachment"], r["added"], number(r["mean_tau"]), f'{r["max_score_shift"]:.3g}',
             ", ".join(map(number, r["jaccard"].values()))] for r in diagnostics["invariance"]])
     passed = [r["setting"] for r in diagnostics["invariance"] if r["added"] == 120 and
               r["max_score_shift"] <= 1e-12 and abs(r["min_tau"]-1) <= 1e-12 and min(r["jaccard"].values()) == 1]
@@ -217,9 +219,9 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     lines += ["## RQ3. Matched architecture and commitment", "",
               "The following M3 instance areas use 20 paired systems for each architecture. "
               "Boutique is a single-system case. The full horizon uses three dependency hops.", ""]
-    table(["Design", "No dependencies", "One hop", "Two hops", "Full", SEQ[1], SEQ[-1]],
+    table(["Design", "No dependencies", "One hop", "Two hops", "Full", "Mix 0.75", SEQ[2], SEQ[1], SEQ[-1]],
           [[r["design"]] + [dual(r, LABELS[-1], p) for p in
-           ("No-Dep", "1-Hop", "2-Hop", SEQ[0], SEQ[1], SEQ[-1])]
+           ("No-Dep", "1-Hop", "2-Hop", SEQ[0], "VulRG-0.75", SEQ[2], SEQ[1], SEQ[-1])]
            for r in architecture["results"] if r["mode"] == "instance" and r["model"] == "M3"])
     for r in architecture["results"]:
         if r["design"] == "Boutique" and r["model"] == "M3":
@@ -239,4 +241,12 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     table(["Prior", "Mode", "Model", "Prior-only area", "Sequential area"],
           [[r["prior"], r["mode"], r["model"], dual(r, LABELS[-1], "Prior-Only"), dual(r, LABELS[-1], SEQ[0])]
            for r in baseline["portability"]])
+    lines += ["## Floor sensitivity and transfer uncertainty", ""]
+    table(["Design", "Model", "Floor", "Above (%)", "Active (%)", "J10", "Loss AURC"],
+          [[r["design"], r["model"], "fixture" if r["floor"] is None else r["floor"],
+            number(r["above_pct"]), number(r["positive_pct"]), number(r["jaccard"][0]),
+            number(r["residuals"][ENDPOINTS[1]][-1])] for r in baseline["floor_sensitivity"]])
+    table(["Design", "Model", "Perturbation", "Budget", SEQ[0], SEQ[2], SEQ[1]],
+          [[r["design"], r["model"], r["delta"], k] + [dual(r, k, p) for p in (SEQ[0], SEQ[2], SEQ[1])]
+           for r in architecture["misspecification"] for k in LABELS[:2]])
     return "\n".join(lines)
