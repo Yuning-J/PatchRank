@@ -80,6 +80,7 @@ class Data:
         self.walk = read("walkthrough")
         self.c1_c3 = read("c1_c3") if (folder / "v5_c1_c3.json").exists() else None
         self.dep = read("dep_failover") if (folder / "v5_dep_failover.json").exists() else None
+        self.controls = read("review_controls") if (folder / "v5_review_controls.json").exists() else None
         self.grid = self.base["grid"]
 
     def baseline(self, inventory=ENTERPRISE, model="M3", mode="instance"):

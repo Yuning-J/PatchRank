@@ -618,3 +618,22 @@ class ScalingTests(unittest.TestCase):
             self.assertEqual(payload["grid"], GRID)
             self.assertEqual(payload["seeds"], [5419])
             self.assertEqual(payload["measurements"], [row])
+
+
+class ReviewControlsTests(unittest.TestCase):
+    def test_consistent_cvss_and_alt_layout_invariants(self):
+        from experiments import v5_review_controls as rc
+        raw = generate(120, 13100)
+        base = scenario_from_dict(raw)
+        self.assertGreater(rc.count_vector_mismatches(base), 0)
+        consistent = rc.apply_consistent_cvss(base, 13100)
+        self.assertEqual(rc.count_vector_mismatches(consistent), 0)
+        self.assertEqual(len(consistent.vulnerabilities), len(base.vulnerabilities))
+        alt_iso = rc.build_alt_layout(base, 13100, "alt_isolated")
+        for arch in rc.ALT_DESIGNS:
+            if arch.endswith("_faults"):
+                continue
+            sc = rc.build_alt_layout(base, 13100, arch)
+            self.assertEqual(replace(sc, dependencies=alt_iso.dependencies), alt_iso)
+        self.assertEqual(len(rc.evaluate_boutique()), 12)
+

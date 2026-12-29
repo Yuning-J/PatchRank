@@ -296,16 +296,26 @@ def service(d):
     b.set_ylabel("Exp − Exp-No-Dep (pp)")
     legend(b, loc="upper right", fontsize=5.4, ncol=2)
 
-    title(c, "c", "2-Broker / horizon & Exp-No-Dep (M3)")
-    row_base = d.design("shared_two_brokers", model="M3")
-    row_2x2 = one(matched, split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
-    depth_series = [
-        (row_2x2, EXP, EXP, 1),
-        (row_2x2, MAIN, MAIN, 0),
-        (row_base, "2-Hop", "2-Hop", 3),
-        (row_base, "1-Hop", "1-Hop", 4),
-        (row_2x2, "Exp-No-Dep", "Exp-No-Dep", 2),
-    ]
+    title(c, "c", "2-Broker / matched Exp depth (M3)")
+    matched_d = one(matched, split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
+    if getattr(d, "controls", None) is not None:
+        exp_d = one(d.controls["exp_depth"], split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
+        depth_series = [
+            (exp_d, "Exp-H3", "VulRG-Exp (H=3)", 1),
+            (exp_d, "Exp-H2", "Exp H=2", 3),
+            (exp_d, "Exp-H1", "Exp H=1", 4),
+            (exp_d, "Exp-No-Dep", "Exp-No-Dep", 2),
+            (matched_d, MAIN, MAIN, 0),
+        ]
+    else:
+        row_base = d.design("shared_two_brokers", model="M3")
+        depth_series = [
+            (matched_d, EXP, EXP, 1),
+            (matched_d, MAIN, MAIN, 0),
+            (row_base, "2-Hop", "2-Hop", 3),
+            (row_base, "1-Hop", "1-Hop", 4),
+            (matched_d, "Exp-No-Dep", "Exp-No-Dep", 2),
+        ]
     for idx, (src, pol, lbl, ci) in enumerate(depth_series):
         line(c, BUDGET[1:7], src["trajectories"][pol][L][1:7], ci, lbl)
     c.set_xticks(BUDGET[1:7])
@@ -375,7 +385,7 @@ def pareto(d):
     fig = figure(2.25)
     g = fig.add_gridspec(1, 3, width_ratios=[1.05, .9, 1.35])
     a, b, c = [fig.add_subplot(g[0, i]) for i in range(3)]
-    title(a, "a", "10%-budget frontier")
+    title(a, "a", "10%-budget λ sweep")
     r = one(d.front["pareto"], inventory=ENTERPRISE, model="M3", mode="instance")
     names = list(r["trajectories"])
 
