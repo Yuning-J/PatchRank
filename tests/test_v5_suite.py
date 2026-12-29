@@ -554,7 +554,10 @@ class DependencyFailoverTests(unittest.TestCase):
         self.assertEqual(len(payload["failover_sweep"]), 11 * 2 * 2 * 5)
         self.assertEqual(len(payload["scale_control"]), 2 * 2 * 2 * 5)
         self.assertEqual(len(payload["redundancy_calibration"]), 2 * 2 * 2 * 5)
+        self.assertEqual(len(payload["redundancy_budget_interaction"]), 2 * 2 * 2)
         self.assertEqual(len(payload["redundancy_spending"]), 2 * 2)
+        for spend in payload["redundancy_spending"]:
+            self.assertEqual(set(spend["replica_cost"]), {"1.00", "0.25", "0.00", "nodep", "seq", "nodep_seq"})
         self.assertEqual(len(payload["decomposition"]), 6 * 2 * 2 * 5)
         for entry in payload["decomposition"]:
             self.assertAlmostEqual(sum(entry["channel_shares"].values()), 1.)

@@ -327,7 +327,7 @@
     {
       "version": "5.3-ext",
       "date": "2026-12-29",
-      "changes": "Add Exp-No-Dep to complete the 2x2 dependency and exposure factorial across primary, second and confirmation (13140-13159) splits, a fixed-plan failover t-sweep, a common Phi_conn scale check, same-cohort EPSS versus CVSS decomposition, and a 4-Replica HA redundancy-discount sweep (gamma_red in {1.0, 0.25, 0}).",
+      "changes": "Add Exp-No-Dep to complete the 2x2 dependency and exposure factorial across primary, second and confirmation (13140-13159) splits, a fixed-plan failover t-sweep, a common Phi_conn scale check, same-cohort EPSS versus CVSS decomposition, and a 4-Replica HA redundancy-discount sweep (gamma_red in {1.0, 0.25, 0}) with dual-endpoint C/L contrasts, Seq/No-Dep replica spend, and exploratory (20% - 10%) budget interactions.",
       "rationale": "Exploratory post-hoc comparisons preserve the locked 5.2.0 version, v5_config.py validation and existing archives.",
       "main_metric_delta": null
     }

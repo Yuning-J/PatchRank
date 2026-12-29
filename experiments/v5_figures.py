@@ -79,6 +79,12 @@ def save(fig, folder, key):
                 if bounds.width and (bounds.x0 < 0 or bounds.y0 < 0 or
                                      bounds.x1 > fig.bbox.width or bounds.y1 > fig.bbox.height):
                     raise ValueError((key, obj, bounds))
+    for obj in fig.legends:
+        if obj.get_visible():
+            bounds = obj.get_window_extent(renderer)
+            if bounds.width and (bounds.x0 < 0 or bounds.y0 < 0 or
+                                 bounds.x1 > fig.bbox.width or bounds.y1 > fig.bbox.height):
+                raise ValueError((key, obj, bounds))
     fig.savefig(path, metadata={"CreationDate": FIXED, "ModDate": FIXED,
                                 "Title": key.replace("_", " ").title()})
     plt.close(fig)
@@ -509,6 +515,60 @@ def scaling(d):
     return fig
 
 
+def supp_redundancy_cal(d):
+    fig = plt.figure(figsize=(7.16, 2.75), layout="constrained")
+    axes = fig.subplots(1, 2, sharey=True)
+    splits = [("primary", "Primary"), ("second", "Second"), ("confirmation", "Confirmation")]
+    priors = [("Pure-EPSS", "EPSS"), ("Pure-CVSS", "CVSS")]
+    rows = d.dep["redundancy_calibration"]
+    y_pos, y_labels, sep_y = [], [], []
+    y = 0.0
+    for p_idx, (p_key, p_lbl) in enumerate(priors):
+        for s_key, s_lbl in splits:
+            y_pos.append(y)
+            y_labels.append(f"{p_lbl} / {s_lbl}")
+            y += 1.0
+        if p_idx == 0:
+            sep_y.append(y - 0.5)
+            y += 0.25
+    series = [
+        ("shared_redundant", "business_loss", "Loss, ideal failover", BLUE, "o", True, -0.22),
+        ("shared_redundant_faults", "business_loss", "Loss, both HA faults", RED, "D", False, 0.00),
+        ("shared_redundant", "critical_compromise", "Compromise (either setting)", PURPLE, "s", True, 0.22),
+    ]
+    for ax, (b_lbl, b_title) in zip(axes, (("10%", "10% budget"), ("20%", "20% budget"))):
+        ax.set_title(f"({'a' if b_lbl == '10%' else 'b'})  {b_title}", loc="left", pad=5,
+                     fontweight="bold", fontsize=8.1)
+        ax.axhspan(-0.45, sep_y[0], color="#EEF3F6", zorder=0)
+        ax.axvline(0, color=INK, lw=0.85, zorder=1)
+        ax.grid(axis="x", color=GRID, lw=0.5, zorder=0)
+        ax.set_axisbelow(True)
+        for pos, (p_key, _), (s_key, _) in zip(y_pos,
+                                               [pr for pr in priors for _ in splits],
+                                               [sp for _ in priors for sp in splits]):
+            for design, ep, lbl, col, mk, filled, off in series:
+                r = one(rows, design=design, split=s_key, prior=p_key, model="M3", budget=b_lbl)
+                rec = r[ep]["cal_025_vs_100"]
+                dx = 100.0 * rec["delta"]
+                lo = 100.0 * (rec["delta"] - rec["ci95"][0])
+                hi = 100.0 * (rec["ci95"][1] - rec["delta"])
+                ax.errorbar(dx, pos + off, xerr=[[lo], [hi]], fmt=mk, color=col,
+                            mfc=col if filled else "white", mec=col, ms=3.5, mew=0.9,
+                            elinewidth=1.0, capsize=2.0, zorder=3,
+                            label=lbl if (b_lbl == "10%" and pos == 0.0) else None)
+        ax.set_xlim(-14.5, 10.5)
+        ax.set_xticks([-12, -8, -4, 0, 4, 8])
+        ax.set_xlabel("Quarter minus full replica weight (pp)")
+    axes[0].set_yticks(y_pos, y_labels)
+    axes[0].set_ylim(y_pos[-1] + 0.55, -0.55)
+    axes[0].tick_params(axis="y", length=0)
+    axes[1].tick_params(axis="y", length=0)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside upper center", ncol=3, frameon=False,
+               fontsize=6.4, handletextpad=0.4, columnspacing=1.2)
+    return fig
+
+
 def render(results, output=None):
     data = Data(results)
     default_paper = next((p / "figures/generated" for p in ROOT.glob("paper_*")
@@ -526,7 +586,8 @@ def render(results, output=None):
         plates = (("architecture", architecture), ("rq1_baselines_factorial", comparison),
                   ("rq2_service_architecture", service), ("rq2_cases_boutique", cases),
                   ("rq3_external_alignment", external), ("rq4_pareto_invariance", pareto),
-                  ("rq4_breach_noise", breach), ("rq5_scalability", scaling))
+                  ("rq4_breach_noise", breach), ("rq5_scalability", scaling),
+                  ("s_redundancy_cal", supp_redundancy_cal))
         expected = {f"fig_{name}.pdf" for name, _ in plates}
         for stale in folder.glob("fig_*.pdf"):
             if stale.name not in expected:

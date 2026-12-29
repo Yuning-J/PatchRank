@@ -107,11 +107,12 @@ def replica_spending(scenario, plans, budgets):
                        if any(scenario.vulnerabilities[k].component in replica_cids for k in a.instances))
             for label, idx in CHECKS.items()
         }
-    spent["nodep"] = {
-        label: sum(a.cost for a in plans[EXP_NO_DEP][idx]
-                   if any(scenario.vulnerabilities[k].component in replica_cids for k in a.instances))
-        for label, idx in CHECKS.items()
-    }
+    for key, pol in (("nodep", EXP_NO_DEP), ("seq", MAIN), ("nodep_seq", NO_DEP)):
+        spent[key] = {
+            label: sum(a.cost for a in plans[pol][idx]
+                       if any(scenario.vulnerabilities[k].component in replica_cids for k in a.instances))
+            for label, idx in CHECKS.items()
+        }
     return spent | {"budgets": {label: budgets[idx] for label, idx in CHECKS.items()}}
 
 
@@ -336,20 +337,51 @@ def panels(seeds, section, keys, expected):
         yield dict(zip(keys, key, strict=True)), rows
 
 
+def budget_interaction(rows, metric, pair):
+    """Compute paired (20% - 10%) calibration interactions on 4-Replica HA."""
+    left, right = pair
+    idx10, idx20 = CHECKS["10%"], CHECKS["20%"]
+    base, data = summary_values(rows, metric, (left, right), (idx10, idx20))
+    seeds = tuple(r["seed"] for r in rows)
+    draws = weights(seeds) if len(set(seeds)) > 1 else None
+    eligible = np.array([min(r["budgets"][idx10], r["budgets"][idx20]) >= r["minimum"] for r in rows])
+    out = {}
+    for j, endpoint in enumerate(ENDPOINTS):
+        denom = base[eligible, j]
+        if denom.sum() <= 0:
+            out[endpoint] = None
+            continue
+        raw10 = data[eligible, 0, 0, j] - data[eligible, 1, 0, j]
+        raw20 = data[eligible, 0, 1, j] - data[eligible, 1, 1, j]
+        raw = raw20 - raw10
+        est = float(raw.sum() / denom.sum())
+        samples = None
+        if draws is not None:
+            w = draws[:, eligible]
+            norm = w @ denom
+            valid = norm > 0
+            samples = (w @ raw)[valid] / norm[valid]
+        out[endpoint] = paired(est, samples)
+    return out
+
+
 def assemble(splits=tuple(SPLITS)):
     payload = dict(extension_version=EXTENSION["version"], version=PROTOCOL["version"],
                    splits={s: list(SPLITS[s]) for s in splits}, seeds=[i for s in splits for i in SPLITS[s]],
                    inventory=ENTERPRISE, mode="instance", trials=TRIALS, atomic_mode="cvss_expl",
                    inference=dict(draws=DRAWS, statistic="Paired residual ratios of means, lower is better",
                                   family="Five contrasts x two endpoints separately at 10% and 20% per split, prior, design and model",
+                                  budget_interaction_family="Twelve exploratory Ideal-HA M3 (20% minus 10%) cal_025_vs_100 contrasts across three splits, two priors, and two endpoints",
                                   interval="Pointwise paired seed-cluster percentile 95%"),
                    decomposition_rule="Cost-pooled spend percentages, exposed foothold counts and mean within-seed D/I/N shares on the unconditioned index",
                    matched_factorial=[], failover_sweep=[], scale_control=[],
-                   redundancy_calibration=[], redundancy_spending=[], decomposition=[])
+                   redundancy_calibration=[], redundancy_budget_interaction=[],
+                   redundancy_spending=[], decomposition=[])
     sections = (("matched", ("design",), [(d,) for d in DESIGNS]),
                 ("failover_sweep", ("design", "t"), [(HA, t) for t in SWEEP["t_grid"]]),
                 ("scale_control", ("design",), [(HA,), (HA_FAULTS,)]),
                 ("redundancy_cal", ("design",), [(HA,), (HA_FAULTS,)]))
+    interaction_family = []
     for split in splits:
         seeds = [load_seed(i) for i in SPLITS[split]]
         for section, keys, expected in sections:
@@ -370,17 +402,27 @@ def assemble(splits=tuple(SPLITS)):
                             for label, point in contrasts(rows, metric, pairs,
                                                           apply_holm=(section == "redundancy_cal")).items():
                                 payload[target].append(dict(**info, model=metric, budget=label, **point))
+                            if section == "redundancy_cal":
+                                inter = budget_interaction(rows, metric, REDUNDANCY_PAIRS["cal_025_vs_100"])
+                                entry = dict(**info, model=metric, comparison="cal_025_vs_100_20_minus_10", **inter)
+                                payload["redundancy_budget_interaction"].append(entry)
+                                if tags["design"] == HA and metric == "M3":
+                                    for endpoint in ENDPOINTS:
+                                        if inter[endpoint] is not None:
+                                            interaction_family.append(inter[endpoint])
         for tags, group in panels(seeds, "redundancy_spending", ("prior",), [(p,) for p in PRIORS]):
             for label in CHECKS:
                 bmean = float(np.mean([r["budgets"][label] for r in group]))
                 payload["redundancy_spending"].append(dict(
                     split=split, budget=label, budget_mean=bmean, **tags,
                     replica_cost={k: float(np.mean([r[k][label] for r in group]))
-                                  for k in ("1.00", "0.25", "0.00", "nodep")},
+                                  for k in ("1.00", "0.25", "0.00", "nodep", "seq", "nodep_seq")},
                 ))
         expected = [(d, p) for d in EXTENSION["enterprise_prior_decomposition"]["designs"] for p in PRIORS]
         for _, group in panels(seeds, "decomposition", ("design", "prior"), expected):
             payload["decomposition"].extend(dict(split=split, **r) for r in summarize_decomposition(group))
+    if interaction_family:
+        holm(interaction_family)
     payload["direction_counts"] = list(direction_counts(payload["matched_factorial"], splits))
     return payload
 
