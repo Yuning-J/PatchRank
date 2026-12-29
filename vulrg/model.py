@@ -339,6 +339,7 @@ class RiskModel:
                 if edge.forwarding:
                     self.forwarding_weights[pair] = -math.log(self.edge_probability(edge, 1.0))
         self.phi = 1.0
+        self.local_multipliers = {}
         baseline = self.full(())
         if config.exposure_conditioned_local:
             self.enet0 = dict(baseline.exposure)
@@ -352,6 +353,7 @@ class RiskModel:
                 mult = max(self.enet0[vuln.asset], float(config.assumed_breach_pi))
                 if key not in self.exploit_values and can_remotely_disrupt(vuln):
                     mult = max(mult, self.r_ext[vuln.component])
+                self.local_multipliers[key] = mult
                 self._scale_local(key, mult)
             baseline = self.full(())
         elif config.remote_dos_reachability:
@@ -691,8 +693,10 @@ def horizon_decomposition(scenario, patched=(), *, short_hops: int = 1, full_hop
             or not 1 <= short_hops <= full_hops):
         raise ValueError("Expected 1 <= short_hops <= full_hops")
     mode = config.effective_cascade_mode
-    if mode == "legacy_pl" or config.remote_dos_reachability:
-        raise ValueError("Horizon decomposition requires bounded cascades and fixed local multipliers")
+    if mode == "legacy_pl" or config.remote_dos_reachability or config.local_aggregation != "sum":
+        raise ValueError(
+            "Horizon decomposition requires bounded cascades, additive local aggregation, and fixed local multipliers"
+        )
     model = RiskModel(scenario, replace(config, max_cascade_hops=full_hops))
     patches = frozenset(patched)
     model.validate_patches(patches)
@@ -737,13 +741,23 @@ def horizon_decomposition(scenario, patched=(), *, short_hops: int = 1, full_hop
     increments = {}
     for key, risk in model.risks.items():
         v = scenario.vulnerabilities[key]
-        increments[key] = model.criticality[v.asset] * risk.el * risk.pl * risk.impact * delta[v.component]
+        mult = model.local_multipliers.get(key, 1.0)
+        increments[key] = mult * model.criticality[v.asset] * risk.el * risk.pl * risk.impact * delta[v.component]
     total = math.fsum(increments.values())
+    if config.phi_mode == "connected":
+        incident = {a for edge in model.links for a in edge if a != EXT}
+        scale_total = math.fsum(
+            val for key, val in increments.items() if scenario.vulnerabilities[key].asset in incident
+        )
+    elif config.phi_mode == "global":
+        scale_total = total
+    else:
+        scale_total = 0.0
     fixed = (1 - config.network_mix) * math.fsum(increments[key] for key in patches)
     network = model.initial.network
     fraction = (network - model.full(patches).network) / max(network, EPSILON) if network else 0.
-    return dict(fixed_scale_diff=fixed, renormalized_diff=fixed + config.network_mix * total * fraction,
-                delta_total=total, per_instance_delta=increments,
+    return dict(fixed_scale_diff=fixed, renormalized_diff=fixed + config.network_mix * scale_total * fraction,
+                delta_total=total, connected_delta_total=scale_total, per_instance_delta=increments,
                 deep_instances=sorted(k for k, value in increments.items() if value > 0),
                 max_downstream_hops=max_hops, rho_max=rho, component_delta=delta,
                 short_weights=short, full_weights=full, shortest_hop_bound=geometric,

@@ -252,15 +252,15 @@ def service(d):
     a, b, c, e = fig.subplots(2, 2).flat
     title(a, "a", "Enterprise-120 / M3 loss (2×2 matched)")
     matched = d.dep["matched_factorial"]
-    policies = [(MAIN, MAIN), (EXP, EXP), ("Exp-No-Dep", "Exp-No-Dep"), ("Reachability-Seq", REACH)]
+    policies = [(MAIN, MAIN, 0), ("No-Dep", "No-Dep", 4), (EXP, EXP, 1), ("Exp-No-Dep", "Exp-No-Dep", 2)]
     rows = [one(matched, split="primary", prior="Pure-EPSS", design=n, model="M3") for n in DESIGNS]
-    for i, (key, label) in enumerate(policies):
+    for i, (key, label, c_idx) in enumerate(policies):
         y = np.arange(len(rows)) + .20*(i-1.5)
         start, end = [[residual(r, k, L, key) for r in rows] for k in ("10%", "20%")]
-        a.hlines(y, end, start, colors=COLORS[i], lw=.75)
+        a.hlines(y, end, start, colors=COLORS[c_idx], lw=.75)
         for j, x in enumerate((start, end)):
-            a.scatter(x, y, s=10, edgecolors=COLORS[i], marker=MARKS[i], zorder=3,
-                      facecolors=COLORS[i] if not j else "white", lw=.75, label=label if not j else None)
+            a.scatter(x, y, s=10, edgecolors=COLORS[c_idx], marker=MARKS[i], zorder=3,
+                      facecolors=COLORS[c_idx] if not j else "white", lw=.75, label=label if not j else None)
     a.set_yticks(range(len(rows)), DESIGNS.values())
     a.set_ylim(6.7, -3.1)
     a.set_xlabel("Residual loss (solid 10%, open 20%)")

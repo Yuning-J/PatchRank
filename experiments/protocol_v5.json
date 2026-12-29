@@ -292,6 +292,10 @@
       "design": ["shared_redundant", "shared_redundant_faults"],
       "modes": ["each_own", "both_full", "both_no_dep"]
     },
+    "redundancy_calibration": {
+      "design": ["shared_redundant", "shared_redundant_faults"],
+      "gammas": [1.0, 0.25, 0.0]
+    },
     "enterprise_prior_decomposition": {
       "designs": ["isolated", "shared_spof", "shared_transitive", "shared_two_brokers", "shared_redundant", "shared_spof_dos"],
       "priors": ["Pure-EPSS", "Pure-CVSS"],
@@ -323,7 +327,7 @@
     {
       "version": "5.3-ext",
       "date": "2026-12-29",
-      "changes": "Add Exp-No-Dep to complete the 2x2 dependency and exposure factorial across primary, second and confirmation (13140-13159) splits, a fixed-plan failover t-sweep, a common Phi_conn scale check and same-cohort EPSS versus CVSS decomposition.",
+      "changes": "Add Exp-No-Dep to complete the 2x2 dependency and exposure factorial across primary, second and confirmation (13140-13159) splits, a fixed-plan failover t-sweep, a common Phi_conn scale check, same-cohort EPSS versus CVSS decomposition, and a 4-Replica HA redundancy-discount sweep (gamma_red in {1.0, 0.25, 0}).",
       "rationale": "Exploratory post-hoc comparisons preserve the locked 5.2.0 version, v5_config.py validation and existing archives.",
       "main_metric_delta": null
     }

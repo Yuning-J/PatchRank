@@ -1204,3 +1204,35 @@ class HorizonTests(unittest.TestCase):
         for h in (True, 0, 4):
             with self.assertRaises(ValueError):
                 horizon_decomposition(scenario, short_hops=h)
+        with self.assertRaises(ValueError):
+            horizon_decomposition(scenario, config=Config(local_aggregation="noisy_or"))
+
+    def test_exposure_connected_and_unit_horizons(self):
+        raw = fixture(("entry", "mid", "d0", "d1", "d2"))
+        network(raw, "EXT", "entry")
+        network(raw, "entry", "mid")
+        dependency(raw, "d1.os", "d0.os")
+        dependency(raw, "d2.os", "d1.os")
+        dependency(raw, "mid.os", "entry.os")
+        vulnerability(raw, "entry", "entry.os", "ve")
+        vulnerability(raw, "d0", "d0.os", "vd")
+        scenario = scenario_from_dict(raw)
+        chain = scenario_from_dict(generate(120, 13100, architecture="shared_two_brokers"))
+        checks = (
+            (scenario, ("ve", "vd")),
+            (chain, tuple(chain.vulnerabilities)[::4]),
+            (load_named_scenario("ES"), tuple(load_named_scenario("ES").vulnerabilities)[::3]),
+        )
+        for case, patches in checks:
+            for phi_mode in ("global", "connected", "unit"):
+                for uniform in (True, False):
+                    for exp, pi in ((False, 0.0), (True, 0.0), (True, 0.25)):
+                        cfg = Config(phi_mode=phi_mode, uniform_centrality=uniform,
+                                     criticality_weights=(0., 1.) if uniform else (.5, .5),
+                                     exposure_conditioned_local=exp, assumed_breach_pi=pi)
+                        full = RiskModel(case, cfg)
+                        short = RiskModel(case, replace(cfg, max_cascade_hops=1))
+                        result = horizon_decomposition(case, patches, short_hops=1, full_hops=3, config=cfg)
+                        actual = ((full.initial.system - full.evaluate(patches).system)
+                                  - (short.initial.system - short.evaluate(patches).system))
+                        self.assertAlmostEqual(result["renormalized_diff"], actual, delta=1e-13)

@@ -553,6 +553,8 @@ class DependencyFailoverTests(unittest.TestCase):
         self.assertEqual(len(payload["matched_factorial"]), 7 * 2 * 2)
         self.assertEqual(len(payload["failover_sweep"]), 11 * 2 * 2 * 5)
         self.assertEqual(len(payload["scale_control"]), 2 * 2 * 2 * 5)
+        self.assertEqual(len(payload["redundancy_calibration"]), 2 * 2 * 2 * 5)
+        self.assertEqual(len(payload["redundancy_spending"]), 2 * 2)
         self.assertEqual(len(payload["decomposition"]), 6 * 2 * 2 * 5)
         for entry in payload["decomposition"]:
             self.assertAlmostEqual(sum(entry["channel_shares"].values()), 1.)
@@ -566,11 +568,13 @@ class DependencyFailoverTests(unittest.TestCase):
             self.assertEqual(len(matched["trajectories"][ext.EXP]["business_loss"]), 21)
             sweep = ext.one(payload["failover_sweep"], budget="10%", t=t, **tags)
             scale = ext.one(payload["scale_control"], budget="10%", design=design, **tags)
+            red = ext.one(payload["redundancy_calibration"], budget="10%", design=design, **tags)
             for endpoint in ext.ENDPOINTS:
                 tests = matched["points"]["10%"][endpoint]["contrasts"]
                 for key in ext.DEP_PAIRS:
                     self.assertEqual(sweep[endpoint][key], tests[key])
                 self.assertEqual(scale[endpoint]["each_own"], tests["dep_under_exp"])
+                self.assertEqual(red[endpoint]["dep_g100"]["delta"], tests["dep_under_exp"]["delta"])
 
 
 class ScalingTests(unittest.TestCase):

@@ -34,20 +34,31 @@ MODELS = FACTORIAL["models"]
 DESIGNS = FACTORIAL["designs"]
 SWEEP = EXTENSION["fixed_plan_failover_sweep"]
 HA, HA_FAULTS = EXTENSION["phi_scale_control"]["design"]
+REDUNDANCY_CAL = EXTENSION["redundancy_calibration"]
+GAMMAS = tuple(REDUNDANCY_CAL["gammas"])
 NO_DEP, EXP_NO_DEP = "No-Dep", "Exp-No-Dep"
 # Each pair contributes its first residual minus its second.
 DEP_PAIRS = {"dep_under_exp": (EXP, EXP_NO_DEP), "dep_under_seq": (MAIN, NO_DEP)}
 CONTRASTS = DEP_PAIRS | {"exp_under_dep": (EXP, MAIN), "exp_vs_reach": (EXP, GENERIC)}
 SCALES = {"each_own": (EXP, EXP_NO_DEP), "both_full": (EXP, "Exp-No-Dep@full"),
           "both_no_dep": ("VulRG-Exp@no_dep", EXP_NO_DEP)}
+RED_POLICIES = {1.0: EXP, 0.25: "VulRG-Exp@g=0.25", 0.0: "VulRG-Exp@g=0.0"}
+REDUNDANCY_PAIRS = {
+    "dep_g100": (EXP, EXP_NO_DEP),
+    "dep_g025": ("VulRG-Exp@g=0.25", EXP_NO_DEP),
+    "dep_g000": ("VulRG-Exp@g=0.0", EXP_NO_DEP),
+    "cal_025_vs_100": ("VulRG-Exp@g=0.25", EXP),
+    "cal_000_vs_100": ("VulRG-Exp@g=0.0", EXP),
+}
 REPORT_INDICES = [*INDICES, GRID.index(.4)]
 REPORT = [*LABELS[:-1], "40%", LABELS[-1]]
-SIDE_FILES = {"failover_sweep": "V53Failover", "scale_control": "V53Scale"}
+SIDE_FILES = {"failover_sweep": "V53Failover", "scale_control": "V53Scale", "redundancy_cal": "V53Red"}
 
 
-def planning_model(scenario, prior, policy):
+def planning_model(scenario, prior, policy, redundancy_factor=1.0):
     config = replace(CONFIG, prior=prior, no_dependency=policy in (NO_DEP, EXP_NO_DEP),
-                     exposure_conditioned_local=policy in (EXP, EXP_NO_DEP))
+                     exposure_conditioned_local=policy in (EXP, EXP_NO_DEP),
+                     redundancy_factor=redundancy_factor)
     return RiskModel(scenario, config)
 
 
@@ -77,6 +88,31 @@ def scale_control(full, nodep, actions, budgets):
     """Only the arm whose scale changes requires a new schedule."""
     return {"Exp-No-Dep@full": Planner(with_phi(nodep, full.phi), actions).run(budgets),
             "VulRG-Exp@no_dep": Planner(with_phi(full, nodep.phi), actions).run(budgets)}
+
+
+def redundancy_control(scenario, prior, actions, budgets):
+    """Vary only the planner's replica-group attenuation on 4-Replica HA."""
+    return {
+        RED_POLICIES[g]: Planner(planning_model(scenario, prior, EXP, redundancy_factor=g), actions).run(budgets)
+        for g in GAMMAS if g != 1.0
+    }
+
+
+def replica_spending(scenario, plans, budgets):
+    replica_cids = {d.prerequisite for d in scenario.dependencies if d.redundancy_group is not None}
+    spent = {}
+    for g, pol in RED_POLICIES.items():
+        spent[f"{g:.2f}"] = {
+            label: sum(a.cost for a in plans[pol][idx]
+                       if any(scenario.vulnerabilities[k].component in replica_cids for k in a.instances))
+            for label, idx in CHECKS.items()
+        }
+    spent["nodep"] = {
+        label: sum(a.cost for a in plans[EXP_NO_DEP][idx]
+                   if any(scenario.vulnerabilities[k].component in replica_cids for k in a.instances))
+        for label, idx in CHECKS.items()
+    }
+    return spent | {"budgets": {label: budgets[idx] for label, idx in CHECKS.items()}}
 
 
 def decomposition(model, conditioned, nodep, plans):
@@ -131,7 +167,8 @@ def dep_failover_seed(job):
     _, seed = job
     base = scenario_from_dict(generate(120, seed))
     cached = {}
-    result = dict(seed=seed, matched=[], decomposition=[], failover_sweep=[], scale_control=[])
+    result = dict(seed=seed, matched=[], decomposition=[], failover_sweep=[],
+                  scale_control=[], redundancy_cal=[], redundancy_spending=[])
     for design in DESIGNS:
         if design == HA_FAULTS:
             continue
@@ -153,6 +190,10 @@ def dep_failover_seed(job):
                 decomposition=list(decomposition(model, full, nodep, plans))))
             if design == HA:
                 plans.update(scale_control(full, nodep, actions, budgets))
+                plans.update(redundancy_control(scenario, prior, actions, budgets))
+                result["redundancy_spending"].append(
+                    dict(seed=seed, prior=prior, **replica_spending(scenario, plans, budgets))
+                )
             arms[prior] = plans
 
         nominal = evaluate_plans(seed, scenario, actions, budgets, arms)
@@ -161,14 +202,16 @@ def dep_failover_seed(job):
             faulty = evaluate_plans(seed, scenario, actions, budgets, arms, FAULTS)
             result["matched"].append(project(faulty, POLICIES, design=HA_FAULTS))
             scale_policies = tuple(dict.fromkeys(p for pair in SCALES.values() for p in pair))
+            red_policies = tuple(dict.fromkeys(p for pair in REDUNDANCY_PAIRS.values() for p in pair))
             for name, row in ((HA, nominal), (HA_FAULTS, faulty)):
                 result["scale_control"].append(project(row, scale_policies, design=name))
+                result["redundancy_cal"].append(project(row, red_policies, design=name))
             result["failover_sweep"] = list(failover_sweep(
                 seed, scenario, actions, budgets, arms, {0.: nominal, 1.: faulty}))
     return result
 
 
-def contrasts(rows, metric, pairs, *, factorial=False):
+def contrasts(rows, metric, pairs, *, factorial=False, apply_holm=None):
     """Resample paired seed differences and the common unpatched denominator together."""
     policies = list(dict.fromkeys(p for terms in pairs.values() for p in terms))
     base, data = summary_values(rows, metric, policies, REPORT_INDICES)
@@ -180,6 +223,7 @@ def contrasts(rows, metric, pairs, *, factorial=False):
     seeds = tuple(r["seed"] for r in rows)
     draws = weights(seeds) if len(set(seeds)) > 1 else None
     results = {}
+    do_holm = factorial if apply_holm is None else apply_holm
     for i, label in enumerate(REPORT):
         eligible = np.array([i == len(REPORT_INDICES) or r["budgets"][REPORT_INDICES[i]] >= r["minimum"]
                              for r in rows])
@@ -202,7 +246,7 @@ def contrasts(rows, metric, pairs, *, factorial=False):
                 name: paired(float(estimates[k]), None if samples is None else samples[:, k])
                 for k, name in enumerate(effects)}
             family.extend(records.values())
-        if factorial and label in CHECKS:
+        if do_holm and label in CHECKS:
             holm(family)
     return results
 
@@ -272,7 +316,7 @@ def load_seed(seed):
     row = json.loads(checkpoint(("V53Ext", seed)).read_text())
     for section, prefix in SIDE_FILES.items():
         row[section] = json.loads(checkpoint((prefix, seed)).read_text())
-    if row["seed"] != seed or any(r["seed"] != seed for key in ("matched", "decomposition", *SIDE_FILES)
+    if row["seed"] != seed or any(r["seed"] != seed for key in ("matched", "decomposition", "redundancy_spending", *SIDE_FILES)
                                   for r in row[key]):
         raise ValueError(f"Mismatched checkpoints for seed {seed}")
     return row
@@ -300,10 +344,12 @@ def assemble(splits=tuple(SPLITS)):
                                   family="Five contrasts x two endpoints separately at 10% and 20% per split, prior, design and model",
                                   interval="Pointwise paired seed-cluster percentile 95%"),
                    decomposition_rule="Cost-pooled spend percentages, exposed foothold counts and mean within-seed D/I/N shares on the unconditioned index",
-                   matched_factorial=[], failover_sweep=[], scale_control=[], decomposition=[])
+                   matched_factorial=[], failover_sweep=[], scale_control=[],
+                   redundancy_calibration=[], redundancy_spending=[], decomposition=[])
     sections = (("matched", ("design",), [(d,) for d in DESIGNS]),
                 ("failover_sweep", ("design", "t"), [(HA, t) for t in SWEEP["t_grid"]]),
-                ("scale_control", ("design",), [(HA,), (HA_FAULTS,)]))
+                ("scale_control", ("design",), [(HA,), (HA_FAULTS,)]),
+                ("redundancy_cal", ("design",), [(HA,), (HA_FAULTS,)]))
     for split in splits:
         seeds = [load_seed(i) for i in SPLITS[split]]
         for section, keys, expected in sections:
@@ -315,11 +361,23 @@ def assemble(splits=tuple(SPLITS)):
                         if section == "matched":
                             payload["matched_factorial"].append(matched_factorial(rows, metric, **info))
                         else:
-                            pairs = DEP_PAIRS if section == "failover_sweep" else SCALES
+                            pairs = (DEP_PAIRS if section == "failover_sweep"
+                                     else SCALES if section == "scale_control"
+                                     else REDUNDANCY_PAIRS)
                             if section == "failover_sweep":
                                 info.update(fault_rates(tags["t"]))
-                            for label, point in contrasts(rows, metric, pairs).items():
-                                payload[section].append(dict(**info, model=metric, budget=label, **point))
+                            target = "redundancy_calibration" if section == "redundancy_cal" else section
+                            for label, point in contrasts(rows, metric, pairs,
+                                                          apply_holm=(section == "redundancy_cal")).items():
+                                payload[target].append(dict(**info, model=metric, budget=label, **point))
+        for tags, group in panels(seeds, "redundancy_spending", ("prior",), [(p,) for p in PRIORS]):
+            for label in CHECKS:
+                bmean = float(np.mean([r["budgets"][label] for r in group]))
+                payload["redundancy_spending"].append(dict(
+                    split=split, budget=label, budget_mean=bmean, **tags,
+                    replica_cost={k: float(np.mean([r[k][label] for r in group]))
+                                  for k in ("1.00", "0.25", "0.00", "nodep")},
+                ))
         expected = [(d, p) for d in EXTENSION["enterprise_prior_decomposition"]["designs"] for p in PRIORS]
         for _, group in panels(seeds, "decomposition", ("design", "prior"), expected):
             payload["decomposition"].extend(dict(split=split, **r) for r in summarize_decomposition(group))
