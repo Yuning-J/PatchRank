@@ -262,6 +262,42 @@
       "Boutique"
     ]
   },
+  "post_hoc_extensions": {
+    "version": "5.3-ext",
+    "note": "The prior comparison, exposure-conditioned local risk and second seed split originated in v5_c1_c3.py after the 5.2.0 lock.",
+    "prior_extensions_from_5_2": {
+      "prior_comparison": ["Pure-EPSS", "Pure-CVSS"],
+      "exposure_conditioned_local": true,
+      "second_seed_split": [13120, 13139]
+    },
+    "matched_dependency_factorial": {
+      "comparators": ["VulRG-Seq", "VulRG-Exp", "No-Dep", "Exp-No-Dep", "Reachability-Seq", "AttackGraph-Only-Seq"],
+      "splits": {
+        "primary": [13100, 13119],
+        "second": [13120, 13139],
+        "confirmation": [13140, 13159]
+      },
+      "designs": ["isolated", "shared_spof", "shared_transitive", "shared_two_brokers", "shared_redundant", "shared_redundant_faults", "shared_spof_dos"],
+      "models": ["M3", "M2_cvss"],
+      "grid": "full_21pt",
+      "inference_note": "Pointwise paired 10,000-draw seed-cluster 95% intervals and familywise Holm p-values per split, prior, design, model, and budget; exploratory extension."
+    },
+    "fixed_plan_failover_sweep": {
+      "design": "shared_redundant",
+      "t_grid": [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+      "switchover_failure_formula": "0.15 * t",
+      "common_cause_formula": "0.10 * t"
+    },
+    "phi_scale_control": {
+      "design": ["shared_redundant", "shared_redundant_faults"],
+      "modes": ["each_own", "both_full", "both_no_dep"]
+    },
+    "enterprise_prior_decomposition": {
+      "designs": ["isolated", "shared_spof", "shared_transitive", "shared_two_brokers", "shared_redundant", "shared_spof_dos"],
+      "priors": ["Pure-EPSS", "Pure-CVSS"],
+      "checkpoints": ["10%", "20%"]
+    }
+  },
   "revision_history": [
     {
       "version": "5.0.0",
@@ -283,6 +319,13 @@
       "changes": "m-way edge clearing, 12 mixed M1 quarters with placement resampling and seed-cluster plus positive-CVE jackknife bootstrap, P1/P3 floor diagnostics, eight RQ3 designs with AttackGraph-Only-Seq, lambda=0.75, Homer-CVSS and Holm tests, M2_homer_path_union with primary cvss_expl, P8 pod-connected local-only drift, P9 transfer and redundancy misspecification, P10 third-party CISA SSVC foothold alignment.",
       "rationale": "Measure plateau effects, dependence across windows, prior dependence and robustness without tuning the locked mix or floor.",
       "main_metric_delta": "Enterprise-120 instance loss AURC unchanged: M3 0.1091 -> 0.1091, M2_epss 0.1111 -> 0.1111. ES and Enterprise-120 cap=2 and uncapped curves coincide. Mixed M1 replaces the annual estimand."
+    },
+    {
+      "version": "5.3-ext",
+      "date": "2026-12-29",
+      "changes": "Add Exp-No-Dep to complete the 2x2 dependency and exposure factorial across primary, second and confirmation (13140-13159) splits, a fixed-plan failover t-sweep, a common Phi_conn scale check and same-cohort EPSS versus CVSS decomposition.",
+      "rationale": "Exploratory post-hoc comparisons preserve the locked 5.2.0 version, v5_config.py validation and existing archives.",
+      "main_metric_delta": null
     }
   ]
 }

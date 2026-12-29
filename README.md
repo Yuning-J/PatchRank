@@ -1,8 +1,8 @@
 # VulRG
 
-**When Does Dependency-Aware Patch Planning Pay Off? Exact Incremental Evaluation of Sequential Hardening under Budget**
+**When Does Modeling Service Dependencies Improve Budgeted Patch Planning?**
 
-VulRG evaluates patch portfolios against both network compromise and service outages. On isolated pods, network cuts limit compromise. In simulation and path-union evaluation, tracing shared services reduces business loss at 5% to 10% budgets. The 1-Broker design shows this benefit under both EPSS and CVSS. Weighting local effects by unpatched exposure closes the 20% loss gap to reachability on primary and held-out networks while retaining tight-budget gains on non-redundant shared services. At 10%, this weighting can increase loss on replica pools. In quarterly Realized-KEV cohorts, EPSS favors the active backlog while CVSS reduces post-cutoff loss.
+VulRG evaluates patch portfolios against both network compromise and exploitation-induced service outages. On isolated pods, network cuts limit compromise. Holding exposure weighting fixed across 120-asset networks in primary, second, and confirmation cohorts isolates when modeling dependencies helps: at a 10% budget, tracing dependencies lowers business loss across four shared topologies and under faulty failover yet raises it under ideal four-replica failover, while failing switchovers reverse the outcome even with fixed plans. At 20%, dependency tracing lowers loss across all five shared topologies and faulty failover, while exposure conditioning yields consistent improvements over unconditioned planning under EPSS (36/36 evaluations) rather than non-circular CVSS $M_3$ (1/18; 1/36 overall). In 12 quarterly Realized-KEV cohorts, EPSS clears the active backlog while CVSS reduces post-cutoff loss.
 
 [![arXiv 2502.11143](https://img.shields.io/badge/arXiv-2502.11143-b31b1b)](https://arxiv.org/abs/2502.11143)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0072B2)](pyproject.toml)
@@ -102,24 +102,25 @@ python -m unittest discover -s tests -v
 python experiments/v5_walkthrough.py
 python experiments/v5_suite.py --workers 6 --timing-workers 1
 python experiments/v5_c1_c3.py --workers 6
+python experiments/v5_dep_failover.py --workers 6
 python experiments/v5_figures.py
 ```
 
-The suite includes the architecture and timing runs. The matched comparison step writes `v5_c1_c3.json` for two priors, four sequential planners and the VulRG-Exp ablation. To refresh only the timing archive and its plots, run the following commands.
+The suite writes the locked `5.2.0` outputs, `v5_c1_c3.py` adds matched prior comparisons and the `VulRG-Exp` ablation, and `v5_dep_failover.py` runs the post-hoc 2x2 `Exp-No-Dep` factorial, 11-step fixed-plan failover sweep, common-scale control, and same-cohort prior decomposition across all 60 seeds (`v5_dep_failover.json`). All eight manuscript figure PDFs are reproduced into `results/figures/` (`experiments/v5_figures.py`), while LaTeX manuscript tables are exported from these JSON archives during manuscript builds. To refresh only the timing archive and its plots, run:
 
 ```sh
 python experiments/v5_scaling.py
 python experiments/v5_figures.py
 ```
 
-| Research Question | Scope and Outputs under `results/` | Outcome Models |
+| Evaluation Block | Main / Supplement Mapping & Outputs under `results/` | Outcome Models |
 | :--- | :--- | :--- |
-| Walkthrough & Oracles | ES 55-finding ledger, BIND foothold audit, exhaustive 1,485-pair synergy, NP 2x2 factorial, and exact threshold-knapsack state counts (`v5_walkthrough.json`) | Exact index, M2, M3 |
-| RQ1: Baselines & Planner Factorial | Sequential vs. static comparators (`EPSS-Reachability-Seq`, `Homer-Hardening-Seq`, `Oracle-Index`) and `Pair / m-way x Beam` planner switches (`v5_r1_r2_baselines.json`, `v5_r3_factorial.json`) | M1, M2, M3 |
-| RQ2: External Outcomes & Alignment | 12 quarterly mixed cohorts (2023-2025), seed-cluster plus positive-CVE jackknife inference, exact Homer path unions with primary CVSS probabilities, and 500-portfolio fixed-cost Spearman alignment (`v5_r5_alignment.json`) | M1, M2, M3 |
-| RQ3: Service Architecture & Depth | Matched 24-consumer `1-Hop SPOF`, `1-Broker`, `2-Broker`, `4-Replica HA` (ideal and correlated failover faults), provider arc omission, transfer misspecification, and Online Boutique (`v5_rq3_architecture.json`) | M2, M3 |
-| RQ4: Pareto, Invariance & Noise | Sequential `lambda` frontier, `+60/+120` disconnected-host invariance, pod-connected local-only drift, internal assumed breach, and `0%-30%` link/foothold error breakevens (`v5_r9_pareto_invariance.json`, `v5_rq4_noise_breach.json`) | M1, M2, M3 |
-| RQ5: Five-Level Runtime Scaling | Median [IQR] over 150 fresh processes (five repeats per configuration), single-worker attribution at 2,000 assets, scaling from 10 to 10,000 assets, and `shared_chokepoint` / `dense_mesh` stress tests (`v5_r6_scaling.json`) | Exact incremental evaluator |
+| Walkthrough & Oracles | ES 55-finding ledger, BIND foothold audit, exhaustive 1,485-pair synergy, NP 2x2 factorial, and threshold-knapsack state counts (`v5_walkthrough.json`; Table IV, Tables S2--S7) | Exact index, M2, M3 |
+| RQ1: Baselines & Planner Factorial | Sequential vs. static comparators (`EPSS-Reachability-Seq`, `Homer-Hardening-Seq`, `Oracle-Index`) and `Pair / m-way x Beam` switches (`v5_r1_r2_baselines.json`, `v5_r3_factorial.json`, `v5_c1_c3.json`; Tables VI--VIII, Tables S8, S10, S16--S18) | M1, M2, M3 |
+| RQ2: Service Architecture, Controls & Failover | Matched `1-Hop SPOF`, `1-Broker`, `2-Broker`, `4-Replica HA` (ideal and correlated failover faults), 2x2 `Exp-No-Dep` factorial, 11-step failover sweep, common-scale control, provider arc omission, transfer misspecification, and Online Boutique (`v5_rq3_architecture.json`, `v5_c1_c3.json`, `v5_dep_failover.json`; Table IX, Tables S19--S26, S36--S40) | M2, M3 |
+| RQ3: External Cohorts & Priors | 12 quarterly mixed Realized-KEV cohorts (2023-2025), EPSS vs. CVSS priors, SSVC audit, floor sensitivity, seed-cluster + positive-CVE jackknife inference, and 500-portfolio fixed-cost Spearman alignment (`v5_r1_r2_baselines.json`, `v5_r5_alignment.json`, `v5_c1_c3.json`; Tables X--XI, Tables S9, S11--S15, S35) | M1, M2, M3 |
+| RQ4: Pareto, Invariance & Noise | Sequential `lambda` frontier, `+60/+120` disconnected-host invariance, pod-connected local-only drift, internal assumed breach, and `0%-30%` link/foothold error breakevens (`v5_r9_pareto_invariance.json`, `v5_rq4_noise_breach.json`, `v5_c1_c3.json`; Tables XII--XIII, Tables S27--S33) | M1, M2, M3 |
+| RQ5: Five-Level Runtime Scaling | Median [IQR] over 150 fresh processes (five repeats per configuration), single-worker attribution at 2,000 assets, scaling from 10 to 10,000 assets, and `shared_chokepoint` / `dense_mesh` stress tests (`v5_r6_scaling.json`; Table XIV, Table S34) | Exact incremental evaluator |
 
 Note: `EPSS-Reachability-Seq` and `EPSS-Reachability-Static` weight archived EPSS by analytical shortest-path reachability rather than a proprietary neural-logic model. `Homer-Hardening-Seq` (`experiments/homer_mulval.py`) implements exact Boolean conjunctive simple-path union evaluation and greedy sequential hardening following Homer et al. (2013).
 

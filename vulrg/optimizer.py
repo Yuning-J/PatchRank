@@ -425,10 +425,11 @@ def _strongest(states, width):
     """The width states with the largest gain; equal gains resolve by cost, then sorted action IDs."""
     ranked = []
     for position, beam_state in enumerate(states):
-        ranked.append((-beam_state.gain, _cost(beam_state.actions),
-                       tuple(sorted(_ids(beam_state.actions))), position))
+        ids = _ids(beam_state.actions)
+        ranked.append((-round(beam_state.gain, 14), _cost(beam_state.actions),
+                       tuple(sorted(ids)), ids, position))
     strongest = []
-    for _, _, _, position in sorted(ranked)[:width]:
+    for *_, position in sorted(ranked)[:width]:
         strongest.append(states[position])
     return strongest
 
@@ -478,11 +479,11 @@ def _best_step(evaluator, remaining, available_budget, synergy):
 def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=True):
     """Extend a portfolio within a cumulative integer budget; advances evaluator.
 
-    The ratio-greedy extension strands budget whenever a cheap action blocks a costlier,
-    more valuable one. With ``guard`` it competes against a cost-bucketed beam search and the
-    best single step, and the extension with the largest reduction wins (then lower cost,
-    then action IDs). Unit-cost inventories without synergy bundles have no such trap and
-    keep the ratio-greedy extension.
+    A cheap action can block a costlier one. Even with unit costs and bundles disabled,
+    non-submodular network exposure can reward cutting several routes together.
+    With ``guard=True``, the ratio-greedy rollout always competes with the best single
+    step and a cost-bucketed beam search. Ties at 14 decimal places favor lower cost,
+    then sorted action IDs.
     """
     selected = tuple(used)
     available_budget = budget - _cost(selected)
@@ -494,8 +495,7 @@ def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=T
         evaluator.apply(_patches(remaining))
         return selected + tuple(sorted(remaining, key=lambda action: action.id))
     extensions = [_ratio_extend(evaluator.fork(evaluator.state), remaining, available_budget, synergy)]
-    has_non_unit_cost = any(action.cost != 1 for action in remaining)
-    if guard and (synergy or has_non_unit_cost):
+    if guard:
         extensions.append(_best_step(evaluator, remaining, available_budget, synergy))
         if ((len(remaining) <= EXHAUSTIVE_INVENTORY and available_budget <= 30)
                 or available_budget <= TAIL_BEAM_BUDGET):
@@ -507,18 +507,20 @@ def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=T
             tail_open = [action for action in remaining if action.id not in chosen]
             tail_room = available_budget - _cost(prefix)
             if tail_room > 0 and tail_open:
-                if len(tail_open) > EXHAUSTIVE_INVENTORY:
+                if prefix and len(tail_open) > EXHAUSTIVE_INVENTORY:
                     pool_singles = _shortlist(prefix_fork, [(a,) for a in tail_open if a.cost <= tail_room], 36)
                     pool_ids = {a.id for step in pool_singles for a in step}
-                    for bundle in _edge_bundles(prefix_fork, tail_open, tail_room):
-                        pool_ids.update(a.id for a in bundle)
+                    if synergy:
+                        for bundle in _edge_bundles(prefix_fork, tail_open, tail_room):
+                            pool_ids.update(a.id for a in bundle)
                     tail_open = [a for a in tail_open if a.id in pool_ids]
                 if tail_open:
                     tail = _bucketed_beam_extend(prefix_fork, tail_open, tail_room, synergy=synergy)
                     extensions.append(prefix + tail)
     ranked = []
     for extension in extensions:
-        ranked.append((-evaluator.marginal(_patches(extension)).total, _cost(extension),
+        gain = evaluator.marginal(_patches(extension)).total
+        ranked.append((-round(gain, 14), _cost(extension),
                        tuple(sorted(_ids(extension))), _ids(extension), extension))
     winner = min(ranked)[-1]
     evaluator.apply(_patches(winner))

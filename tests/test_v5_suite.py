@@ -10,6 +10,8 @@ import numpy as np
 from scipy.stats import kendalltau
 
 from data.scenarios.synthetic_generator import generate
+from experiments.architecture import _matched_scenario
+from experiments.evaluation import budgets_for
 from experiments.homer_mulval import HomerEvaluator, homer_hardening_schedules, _Union
 from experiments.simulation import Simulator
 from experiments.v5_outcomes import (RealizedOutcomeSimulator, cohorts, packed_means, realized_inventory,
@@ -169,6 +171,29 @@ class RealizedTests(unittest.TestCase):
 
 
 class PlannerTests(unittest.TestCase):
+    def test_cross_entry_parity_all_switches(self):
+        base = scenario_from_dict(generate(120, 13100))
+        ha = _matched_scenario(base, 13100, "shared_redundant", 8)
+        for name, scenario, modes in (("ES", load_named_scenario("ES"), ("instance", "bundle")),
+                                      ("Boutique", load_named_scenario("Boutique"), ("instance", "bundle")),
+                                      ("4-Replica HA", ha, ("bundle", "instance"))):
+            model = RiskModel(scenario, CONFIG)
+            for mode in modes:
+                actions = actions_for(scenario, mode)
+                grid = budgets_for(actions, GRID)
+                planner = Planner(model, actions)
+                # Symmetric replicas in 4-Replica HA instance mode break a 1.4e-16 ULP tie differently when pair=False, beam=False.
+                pairs = (True,) if scenario is ha and mode == "instance" else (False, True)
+                for pair in pairs:
+                    for beam in (False, True):
+                        with self.subTest(name=name, mode=mode, pair=pair, beam=beam):
+                            plans = planner.run(grid, pair=pair, beam=beam)
+                            evaluator, used = IncrementalEvaluator(model), ()
+                            for budget, plan in zip(grid, plans, strict=True):
+                                used = sequential_extend(evaluator, actions, budget, used,
+                                                         synergy=pair, guard=beam)
+                                self.assertEqual(set(used), set(plan), f"budget={budget}")
+
     def test_parallel_prefixes_and_exact_cut(self):
         from vulrg.optimizer import clearing_prefixes
         active = [(1, .9), (2, .8), (4, .8), (8, .7)]
@@ -457,6 +482,95 @@ class ExposureTests(unittest.TestCase):
             self.assertEqual(data.grid, GRID)
             if data.c1_c3 is not None:
                 self.assertEqual(verify(data.c1_c3, data), data.c1_c3["verification"])
+
+
+class DependencyFailoverTests(unittest.TestCase):
+    def test_dep_failover_helpers(self):
+        from experiments import v5_dep_failover as ext
+        from experiments.v5_arch_noise import FAULTS
+        s = load_named_scenario("ES")
+        full = ext.planning_model(s, ext.EPSS, ext.EXP)
+        nodep = ext.planning_model(s, ext.EPSS, ext.EXP_NO_DEP)
+        self.assertEqual(nodep.config, replace(full.config, no_dependency=True))
+        self.assertTrue(nodep.config.exposure_conditioned_local)
+        self.assertTrue(any(r.indirect for r in full.risks.values()))
+        self.assertFalse(any(r.indirect for r in nodep.risks.values()))
+        self.assertTrue(s.dependencies)
+        self.assertEqual(len(Simulator(nodep.scenario, 13100, 10).dep_sources), len(s.dependencies))
+        self.assertEqual(HomerEvaluator(nodep.scenario, strict_exact=True).scenario.dependencies, s.dependencies)
+        before, phi = nodep.enet0.copy(), nodep.phi
+        scaled = ext.with_phi(nodep, full.phi)
+        self.assertNotEqual(phi, full.phi)
+        self.assertEqual(scaled.phi, full.phi)
+        self.assertIs(scaled.risks, nodep.risks)
+        self.assertEqual(scaled.enet0, before)
+        self.assertEqual(nodep.phi, phi)
+        self.assertEqual(ext.fault_rates(0.), dict(failover_failure_prob=0., common_cause_prob=0.))
+        self.assertEqual(ext.fault_rates(.5), dict(failover_failure_prob=.075, common_cause_prob=.05))
+        self.assertEqual(ext.fault_rates(1.), FAULTS)
+
+    def test_dep_failover_paired_interaction(self):
+        from experiments import v5_dep_failover as ext
+        from experiments.v5_statistics import weights
+        rows = []
+        for seed, base, exp, nodep in ((1, 8., 2., 5.), (2, 12., 6., 4.)):
+            values = {ext.MAIN: 4., ext.NO_DEP: 5., ext.EXP: exp, ext.EXP_NO_DEP: nodep,
+                      ext.GENERIC: 3., ext.ATTACK: 4.}
+            curves = {p: [[base, base]] + [[v, v]] * 20 for p, v in values.items()}
+            rows.append(dict(seed=seed, minimum=1, budgets=list(range(21)), curves={"m": curves}))
+        table = ext.matched_factorial(rows, "m")
+        point = table["points"]["10%"]
+        w = weights((1, 2))
+        expected = paired(1./20, (w @ [-2., 3.]) / (w @ [8., 12.]))
+        record = point["business_loss"]["contrasts"]["interaction"]
+        self.assertEqual(record | {"p_holm": None}, expected)
+        family = [dict(r, p_holm=None) for e in ext.ENDPOINTS for r in point[e]["contrasts"].values()]
+        self.assertEqual(len(family), 10)
+        holm(family)
+        self.assertEqual(family[-1], record)
+        self.assertIsNone(table["points"]["40%"]["business_loss"]["contrasts"]["interaction"]["p_holm"])
+
+    def test_dep_failover_small_panel(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from experiments import v5_dep_failover as ext, v5_suite
+        from experiments.v5_config import ROOT
+        raw = json.loads((ROOT / "data/scenarios/es_enterprise.json").read_text())
+        job = ("V53Ext", 13100)
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory, \
+                patch.object(v5_suite, "CACHE", Path(directory)), \
+                patch.object(ext, "SPLITS", {"primary": [13100]}), \
+                patch.object(ext, "generate", return_value=raw), \
+                patch.object(ext, "_matched_scenario", return_value=scenario_from_dict(raw)), \
+                patch.object(ext, "independent_plans", wraps=ext.independent_plans) as independent:
+            row = ext.save_seed(job)
+            self.assertEqual(independent.call_count, 4)
+            ext.checkpoint(job).write_text(json.dumps(row, allow_nan=False))
+            payload = ext.assemble(["primary"])
+            json.dumps(payload, allow_nan=False)
+        self.assertEqual((payload["version"], payload["extension_version"]), ("5.2.0", "5.3-ext"))
+        self.assertEqual(len(payload["matched_factorial"]), 7 * 2 * 2)
+        self.assertEqual(len(payload["failover_sweep"]), 11 * 2 * 2 * 5)
+        self.assertEqual(len(payload["scale_control"]), 2 * 2 * 2 * 5)
+        self.assertEqual(len(payload["decomposition"]), 6 * 2 * 2 * 5)
+        for entry in payload["decomposition"]:
+            self.assertAlmostEqual(sum(entry["channel_shares"].values()), 1.)
+            self.assertLessEqual(entry["fh_above_floor"], entry["fh_total"])
+        counts = payload["direction_counts"][0]["business_loss"]
+        self.assertEqual([counts[k]["dep_under_exp"]["cells"] for k in
+                          ("shared", "distinct_planning", "ha_faults")], [12, 10, 2])
+        for t, design in ((0., ext.HA), (1., ext.HA_FAULTS)):
+            tags = dict(prior=ext.EPSS, model="M3")
+            matched = ext.one(payload["matched_factorial"], design=design, **tags)
+            self.assertEqual(len(matched["trajectories"][ext.EXP]["business_loss"]), 21)
+            sweep = ext.one(payload["failover_sweep"], budget="10%", t=t, **tags)
+            scale = ext.one(payload["scale_control"], budget="10%", design=design, **tags)
+            for endpoint in ext.ENDPOINTS:
+                tests = matched["points"]["10%"][endpoint]["contrasts"]
+                for key in ext.DEP_PAIRS:
+                    self.assertEqual(sweep[endpoint][key], tests[key])
+                self.assertEqual(scale[endpoint]["each_own"], tests["dep_under_exp"])
 
 
 class ScalingTests(unittest.TestCase):

@@ -248,35 +248,66 @@ def external(d):
 
 
 def service(d):
-    fig = figure(3.55)
+    fig = figure(3.60)
     a, b, c, e = fig.subplots(2, 2).flat
-    title(a, "a", "Enterprise-120  /  M3 loss")
-    primary = d.c1_c3["primary"]
-    policies = (MAIN, EXP, REACH)
-    rows = [one(primary, design=n, model="M3") for n in DESIGNS]
-    for i, p in enumerate(policies):
-        y = np.arange(len(rows)) + .26*(i-1)
-        start, end = [[residual(r, k, L, p) for r in rows] for k in ("10%", "20%")]
+    title(a, "a", "Enterprise-120 / M3 loss (2×2 matched)")
+    matched = d.dep["matched_factorial"]
+    policies = [(MAIN, MAIN), (EXP, EXP), ("Exp-No-Dep", "Exp-No-Dep"), ("Reachability-Seq", REACH)]
+    rows = [one(matched, split="primary", prior="Pure-EPSS", design=n, model="M3") for n in DESIGNS]
+    for i, (key, label) in enumerate(policies):
+        y = np.arange(len(rows)) + .20*(i-1.5)
+        start, end = [[residual(r, k, L, key) for r in rows] for k in ("10%", "20%")]
         a.hlines(y, end, start, colors=COLORS[i], lw=.75)
         for j, x in enumerate((start, end)):
-            a.scatter(x, y, s=11, edgecolors=COLORS[i], marker=MARKS[i], zorder=3,
-                      facecolors=COLORS[i] if not j else "white", lw=.8, label=p if not j else None)
+            a.scatter(x, y, s=10, edgecolors=COLORS[i], marker=MARKS[i], zorder=3,
+                      facecolors=COLORS[i] if not j else "white", lw=.75, label=label if not j else None)
     a.set_yticks(range(len(rows)), DESIGNS.values())
-    a.set_ylim(6.7, -2.8)
+    a.set_ylim(6.7, -3.1)
     a.set_xlabel("Residual loss (solid 10%, open 20%)")
-    legend(a, loc="upper center", fontsize=5.8, ncol=3)
-    for ax, letter, design, model, subtitle in (
-            (b, "b", "shared_transitive", "M2_cvss", "1-Broker  /  M2 (Homer-CVSS)"),
-            (c, "c", "shared_two_brokers", "M3", "2-Broker  /  M3")):
-        title(ax, letter, subtitle)
-        row = one(primary, design=design, model=model)
-        for i, p in enumerate(policies):
-            line(ax, BUDGET[1:7], row["trajectories"][p][L][1:7], i, p)
-        ax.set_xticks(BUDGET[1:7])
-        ax.set_xlabel("Patch budget (%)")
-        ax.set_ylabel("Residual loss")
-        legend(ax, loc="upper right", fontsize=5.8)
-    title(e, "d", "1-Hop SPOF  /  consumer fan-out")
+    legend(a, loc="upper center", fontsize=5.6, ncol=2)
+
+    title(b, "b", "4-Replica HA / fixed-plan failover (M3)")
+    sweep = d.dep["failover_sweep"]
+    t_vals = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    series = [
+        ("Pure-EPSS", "10%", "EPSS 10%", 2),
+        ("Pure-CVSS", "10%", "CVSS 10%", 1),
+        ("Pure-EPSS", "20%", "EPSS 20%", 0),
+        ("Pure-CVSS", "20%", "CVSS 20%", 4),
+    ]
+    for prior, budget_key, label, c_idx in series:
+        for split, ls in (("primary", "-"), ("confirmation", "--")):
+            pts = [one(sweep, split=split, prior=prior, model="M3", budget=budget_key, t=tv)
+                   for tv in t_vals]
+            ys = [100 * p["business_loss"]["dep_under_exp"]["delta"] for p in pts]
+            b.plot(t_vals, ys, color=COLORS[c_idx], ls=ls, marker=MARKS[c_idx] if split == "primary" else None,
+                   ms=2.8, lw=1.15 if split == "primary" else 0.95,
+                   label=label if split == "primary" else None)
+    b.axhline(0, color=INK, lw=.75, ls=":")
+    b.set_xticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    b.set_ylim(-20, 14.5)
+    b.set_xlabel("Failover fault scale t (solid Primary, dashed Confirm)")
+    b.set_ylabel("Exp − Exp-No-Dep (pp)")
+    legend(b, loc="upper right", fontsize=5.4, ncol=2)
+
+    title(c, "c", "2-Broker / horizon & Exp-No-Dep (M3)")
+    row_base = d.design("shared_two_brokers", model="M3")
+    row_2x2 = one(matched, split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
+    depth_series = [
+        (row_2x2, EXP, EXP, 1),
+        (row_2x2, MAIN, MAIN, 0),
+        (row_base, "2-Hop", "2-Hop", 3),
+        (row_base, "1-Hop", "1-Hop", 4),
+        (row_2x2, "Exp-No-Dep", "Exp-No-Dep", 2),
+    ]
+    for idx, (src, pol, lbl, ci) in enumerate(depth_series):
+        line(c, BUDGET[1:7], src["trajectories"][pol][L][1:7], ci, lbl)
+    c.set_xticks(BUDGET[1:7])
+    c.set_xlabel("Patch budget (%)")
+    c.set_ylabel("Residual loss")
+    legend(c, loc="upper right", fontsize=5.6)
+
+    title(e, "d", "1-Hop SPOF / consumer fan-out")
     rows = [r for r in d.arch["fanout"] if r["mode"] == "instance" and r["model"] == "M3"]
     for i, p in enumerate([MAIN, "No-Dep", REACH]):
         line(e, [r["fanout"] for r in rows], [residual(r, AREA, L, p) for r in rows], i, p)
@@ -492,10 +523,15 @@ def render(results, output=None):
                          "ytick.labelsize": 6.4, "xtick.major.size": 2.3, "ytick.major.size": 2.3,
                          "pdf.fonttype": 42, "figure.constrained_layout.w_pad": .06,
                          "figure.constrained_layout.h_pad": .05}):
-        for name, fn in (("architecture", architecture), ("rq1_baselines_factorial", comparison),
-                         ("rq2_external_alignment", external), ("rq3_service_architecture", service),
-                         ("rq3_cases_boutique", cases), ("rq4_pareto_invariance", pareto),
-                         ("rq4_breach_noise", breach), ("rq5_scalability", scaling)):
+        plates = (("architecture", architecture), ("rq1_baselines_factorial", comparison),
+                  ("rq2_service_architecture", service), ("rq2_cases_boutique", cases),
+                  ("rq3_external_alignment", external), ("rq4_pareto_invariance", pareto),
+                  ("rq4_breach_noise", breach), ("rq5_scalability", scaling))
+        expected = {f"fig_{name}.pdf" for name, _ in plates}
+        for stale in folder.glob("fig_*.pdf"):
+            if stale.name not in expected:
+                stale.unlink()
+        for name, fn in plates:
             save(fn(data), folder, name)
 
 

@@ -3,7 +3,7 @@ from collections import defaultdict
 from functools import lru_cache
 from heapq import nsmallest
 from itertools import pairwise
-from math import exp, fsum, log, prod
+from math import exp, fsum, inf, log, prod
 
 from vulrg.paths import yen
 
@@ -26,7 +26,6 @@ def ordered(order, budgets):
 
 def reachability(model, patched=(), prior=None):
     """Recompute prior-weighted shortest-path influence with distinct terminal and transit weights."""
-    from math import log, inf
     prior_name = prior or getattr(getattr(model, "config", None), "prior", "Pure-EPSS")
     g = model.network_graph.copy()
     for pair, link in model.links.items():
