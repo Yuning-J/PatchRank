@@ -6,7 +6,9 @@
     "prior": "Pure-EPSS",
     "phi_mode": "connected",
     "criticality_mode": "business_only",
-    "planner": "VulRG-Seq",
+    "planner": "VulRG",
+    "exposure_conditioned_local": true,
+    "assumed_breach_pi": 0.0,
     "synergy": true,
     "guard": true,
     "network_mix_lambda": 0.5,
@@ -112,7 +114,7 @@
   },
   "comparators": {
     "sequential_primary": [
-      "VulRG-Seq",
+      "VulRG",
       "EPSS-Reachability-Seq",
       "AttackGraph-Only-Seq",
       "DepGraph-Only-Seq",
@@ -259,28 +261,54 @@
       "shared_redundant",
       "shared_redundant_faults",
       "shared_spof_dos",
+      "shared_transitive_dos",
+      "shared_two_brokers_dos",
+      "shared_redundant_dos",
+      "shared_redundant_dos_faults",
+      "shared_spof_leaf",
+      "shared_transitive_leaf",
+      "shared_two_brokers_leaf",
+      "shared_redundant_leaf",
+      "shared_redundant_leaf_faults",
       "Boutique"
     ]
   },
   "post_hoc_extensions": {
     "version": "5.3-ext",
-    "note": "The prior comparison, exposure-conditioned local risk and second seed split originated in v5_c1_c3.py after the 5.2.0 lock.",
+    "note": "Initial exposure conditioning was added after diagnosing low-exposure waste on the first 20 seeds; confirmation seeds (13140-13159), off-path provider controls, and consistent CVSS v3.1 draws were added without tuning.",
     "prior_extensions_from_5_2": {
       "prior_comparison": ["Pure-EPSS", "Pure-CVSS"],
       "exposure_conditioned_local": true,
       "second_seed_split": [13120, 13139]
     },
     "matched_dependency_factorial": {
-      "comparators": ["VulRG-Seq", "VulRG-Exp", "No-Dep", "Exp-No-Dep", "Reachability-Seq", "AttackGraph-Only-Seq"],
+      "comparators": ["VulRG", "Exp-No-Dep", "VulRG (No-Exp)", "No-Dep", "Reachability-Seq", "AttackGraph-Only-Seq", "Homer-Hardening-Seq"],
       "splits": {
         "primary": [13100, 13119],
         "second": [13120, 13139],
         "confirmation": [13140, 13159]
       },
-      "designs": ["isolated", "shared_spof", "shared_transitive", "shared_two_brokers", "shared_redundant", "shared_redundant_faults", "shared_spof_dos"],
+      "designs": [
+        "isolated",
+        "shared_spof",
+        "shared_transitive",
+        "shared_two_brokers",
+        "shared_redundant",
+        "shared_redundant_faults",
+        "shared_spof_dos",
+        "shared_transitive_dos",
+        "shared_two_brokers_dos",
+        "shared_redundant_dos",
+        "shared_redundant_dos_faults",
+        "shared_spof_leaf",
+        "shared_transitive_leaf",
+        "shared_two_brokers_leaf",
+        "shared_redundant_leaf",
+        "shared_redundant_leaf_faults"
+      ],
       "models": ["M3", "M2_cvss"],
       "grid": "full_21pt",
-      "inference_note": "Pointwise paired 10,000-draw seed-cluster 95% intervals and familywise Holm p-values per split, prior, design, model, and budget; exploratory extension."
+      "inference_note": "Pointwise paired 10,000-draw seed-cluster 95% intervals and familywise Holm p-values per split, prior, design, model, and budget."
     },
     "fixed_plan_failover_sweep": {
       "design": "shared_redundant",
@@ -297,7 +325,21 @@
       "gammas": [1.0, 0.25, 0.0]
     },
     "enterprise_prior_decomposition": {
-      "designs": ["isolated", "shared_spof", "shared_transitive", "shared_two_brokers", "shared_redundant", "shared_spof_dos"],
+      "designs": [
+        "isolated",
+        "shared_spof",
+        "shared_transitive",
+        "shared_two_brokers",
+        "shared_redundant",
+        "shared_spof_dos",
+        "shared_transitive_dos",
+        "shared_two_brokers_dos",
+        "shared_redundant_dos",
+        "shared_spof_leaf",
+        "shared_transitive_leaf",
+        "shared_two_brokers_leaf",
+        "shared_redundant_leaf"
+      ],
       "priors": ["Pure-EPSS", "Pure-CVSS"],
       "checkpoints": ["10%", "20%"]
     }

@@ -18,7 +18,7 @@ def dual(row, label, policy):
 
 
 def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkthrough, architecture, stress):
-    lines = ["# Empirical audit v5.2.0", "",
+    lines = ["# Empirical audit", "",
              "The locked protocol specifies hypotheses and multiplicity control. It gives no pass thresholds. "
              "The decisions below use a two-sided 5% family level for primary tests and descriptive comparisons "
              "for the remaining questions.", "",
@@ -57,7 +57,7 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
 
     multi = [r for r in baseline["results"] if r["systems"] > 1]
     lines += ["## R1 and R2. Comparative residuals", "",
-              "VulRG-Seq uses Pure-EPSS, connected scaling and business criticality. M1 uses 2,000 shared CVE trials. "
+              "VulRG uses Pure-EPSS, exposure-conditioned local weights, connected scaling, and business criticality. M1 uses 2,000 shared CVE trials. "
               "Only the KEV-prefix supplement exposes known KEV. "
               "Primary M2 uses exact path unions with CVSS probabilities. Homer hardening evaluates its own critical objective on M2 with EPSS. "
               "M3 uses 5,000 common trials. The synthetic fleet assignments do not establish enterprise incidence.", ""]
@@ -99,8 +99,8 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
               f"and {counts['tie']} inconclusive contrasts across the listed families. "
               "These counts include correlated sensitivity slices.", ""]
     lines += ["### Instance comparisons at 20% expenditure", "",
-              "Each estimate is the residual for VulRG-Seq minus the comparator, followed by its "
-              "95% interval and adjusted p-value. Negative differences favor VulRG-Seq.", ""]
+              "Each estimate is the residual for VulRG minus the comparator, followed by its "
+              "95% interval and adjusted p-value. Negative differences favor VulRG.", ""]
     def contrast(row):
         return (f"{number(row['delta'])} [{number(row['ci95'][0])}, {number(row['ci95'][1])}] "
                 f"p={number(row['p_holm'])}")
@@ -164,8 +164,8 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     lines += ["Locked actions were chosen at an earlier checkpoint and are absent from the independent optimum. "
               "The trace separates local and scaled network gaps and records both M3 outcomes.", "",
               "## R6. Timing and memory", "",
-              "Each sample starts a fresh process on the same machine. Three repeats through 1,000 assets, two at 2,000 "
-              "and one above, with one run for full and unaccelerated ranking. Timing uses one worker. Concurrent computational load can affect elapsed times. "
+              "Each sample starts a fresh process on the same machine with five repeats per configuration (extended to ten "
+              "when IQR exceeds 10% of median). Timing uses one worker and single-threaded BLAS on an idle machine. "
               "Peak memory is the maximum process RSS. Portfolio rows use a 20% unit-cost ceiling. "
               "The total includes model construction and selection.", ""]
     table(["Assets", "Topology", "Level", "Build s", "Rank s", "Select s", "Total s", "Peak MiB"],
@@ -219,9 +219,9 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     lines += ["## RQ3. Matched architecture and commitment", "",
               "The following M3 instance areas use 20 paired systems for each architecture. "
               "Boutique is a single-system case. The full horizon uses three dependency hops.", ""]
-    table(["Design", "No dependencies", "One hop", "Two hops", "Full", "Mix 0.75", SEQ[2], SEQ[1], SEQ[-1]],
+    table(["Design", "No dependencies", "Exp-No-Dep", "One hop", "Two hops", "Full", "No-Exp", "Mix 0.75", SEQ[2], SEQ[1], SEQ[-1]],
           [[r["design"]] + [dual(r, LABELS[-1], p) for p in
-           ("No-Dep", "1-Hop", "2-Hop", SEQ[0], "VulRG-0.75", SEQ[2], SEQ[1], SEQ[-1])]
+           ("No-Dep", "Exp-No-Dep", "1-Hop", "2-Hop", SEQ[0], "VulRG (No-Exp)", "VulRG-0.75", SEQ[2], SEQ[1], SEQ[-1])]
            for r in architecture["results"] if r["mode"] == "instance" and r["model"] == "M3"])
     for r in architecture["results"]:
         if r["design"] == "Boutique" and r["model"] == "M3":

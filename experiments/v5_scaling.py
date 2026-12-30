@@ -78,7 +78,7 @@ def measure(size, name, level):
     return row
 
 
-def jobs():
+def jobs(repeats=5):
     for n in PROTOCOL["diagnostics"]["R6_scale_sizes"]:
         names = ["segmented_pods"]
         if n in (1000, 2000):
@@ -86,7 +86,7 @@ def jobs():
         for name in names:
             levels = list(LEVELS) if n == 2000 and name == "segmented_pods" else [FAST]
             for level in levels + ["Portfolio"]:
-                for i in range(5):
+                for i in range(repeats):
                     yield n, name, level, i
 
 
@@ -94,15 +94,13 @@ def sample_path(job):
     return CACHE / (PROTOCOL["version"] + "_r5") / ("scale_" + "_".join(map(str, job)) + ".json")
 
 
-def run(workers=1, resume=False, subset=None):
-    if workers != 1:
-        raise ValueError("Timing requires a single worker")
-    (CACHE / (PROTOCOL["version"] + "_r5")).mkdir(parents=True, exist_ok=True)
-    tasks = [j for j in jobs() if (subset is None or subset(j)) and
-             not (resume and sample_path(j).exists())]
-    with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"),
+def _run_jobs(tasks, resume=False):
+    todo = [j for j in tasks if not (resume and sample_path(j).exists())]
+    if not todo:
+        return
+    with ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"),
                              max_tasks_per_child=1) as pool:
-        pending = {pool.submit(measure, *j[:3]): j for j in tasks}
+        pending = {pool.submit(measure, *j[:3]): j for j in todo}
         for future in as_completed(pending):
             job = pending[future]
             row = future.result()
@@ -111,6 +109,36 @@ def run(workers=1, resume=False, subset=None):
             tmp.write_text(json.dumps(row, allow_nan=False))
             tmp.replace(path)
             print(job, row.get("ranking_s", row.get("selection_s")), flush=True)
+
+
+def run(workers=1, resume=False, subset=None):
+    if workers != 1:
+        raise ValueError("Timing requires a single worker")
+    (CACHE / (PROTOCOL["version"] + "_r5")).mkdir(parents=True, exist_ok=True)
+    first5 = [j for j in jobs() if subset is None or subset(j)]
+    _run_jobs(first5, resume=resume)
+    if subset is not None:
+        return
+    # Extend from 5 to 10 repeats for any configuration whose IQR > 10% of median.
+    groups = {}
+    for j in first5:
+        groups.setdefault(j[:3], []).append(json.loads(sample_path(j).read_text()))
+    extra = []
+    for (n, name, level), rows in groups.items():
+        if any(_iqr_ratio(rows, k) > 0.10 for k in rows[0] if k.endswith("_s")):
+            extra.extend((n, name, level, i) for i in range(5, 10))
+    if extra:
+        print(f"Extending {len(extra) // 5} high-variance timing configs to 10 repeats...", flush=True)
+        _run_jobs(extra, resume=resume)
+
+
+def _iqr_ratio(rows, key):
+    values = [r[key] for r in rows]
+    med = float(np.median(values))
+    if med <= 0:
+        return 0.0
+    q25, q75 = np.percentile(values, [25, 75])
+    return float((q75 - q25) / med)
 
 
 def _sysctl(name):
@@ -148,17 +176,24 @@ def hardware():
 def summary():
     groups = {}
     loads = []
-    for job in jobs():
-        row = json.loads(sample_path(job).read_text())
-        if "loadavg_1m" in row:
-            loads.append(row.pop("loadavg_1m"))
-        if "scores" in row:
-            ref = json.loads(sample_path((*job[:2], FAST, 0)).read_text())
-            error = np.max(np.abs(np.subtract(row.pop("scores"), ref["scores"])))
-            if error > 1e-10:
-                raise ArithmeticError((job, error))
-            row["max_error"] = float(error)
-        groups.setdefault(job[:3], []).append(row)
+    for key in dict.fromkeys(j[:3] for j in jobs()):
+        for i in range(10):
+            job = (*key, i)
+            path = sample_path(job)
+            if not path.exists():
+                if i < 5:
+                    raise FileNotFoundError(path)
+                break
+            row = json.loads(path.read_text())
+            if "loadavg_1m" in row:
+                loads.append(row.pop("loadavg_1m"))
+            if "scores" in row:
+                ref = json.loads(sample_path((*job[:2], FAST, 0)).read_text())
+                error = np.max(np.abs(np.subtract(row.pop("scores"), ref["scores"])))
+                if error > 1e-10:
+                    raise ArithmeticError((job, error))
+                row["max_error"] = float(error)
+            groups.setdefault(key, []).append(row)
     output = []
     for rows in groups.values():
         result = dict(rows[0], repeats=len(rows))

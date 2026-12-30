@@ -21,13 +21,18 @@ MAIN_CONFIG = Config(
     k=DEFAULTS["yen_k_paths"],
     respect_forwarding=DEFAULTS["respect_forwarding"],
     foothold_mode={"service_gated": "annotated"}[DEFAULTS["foothold_mode"]],
+    exposure_conditioned_local=DEFAULTS.get("exposure_conditioned_local", True),
+    assumed_breach_pi=DEFAULTS.get("assumed_breach_pi", 0.0),
 )
 
 MAIN = DEFAULTS["planner"]
-EXP = "VulRG-Exp"
+EXP = MAIN
+NO_EXP = "VulRG (No-Exp)"
+EXP_NO_DEP = "Exp-No-Dep"
+NO_DEP = "No-Dep"
 SEQ = PROTOCOL["comparators"]["sequential_primary"]
 REACH, HOMER = SEQ[1], SEQ[-1]
-PLANNERS = (MAIN, EXP, SEQ[2], "Reachability-Seq", HOMER)
+PLANNERS = (MAIN, EXP_NO_DEP, SEQ[2], "Reachability-Seq", HOMER)
 C, L = PROTOCOL["endpoints"]
 AREA = "aurc_21pt"
 ENTERPRISE = "Enterprise-120"
@@ -39,8 +44,22 @@ DESIGNS = {
     "shared_two_brokers": "2-Broker",
     "shared_redundant": "4-Replica HA",
     "shared_redundant_faults": "HA faults",
-    "shared_spof_dos": "DoS only",
+    "shared_spof_dos": "1-Hop SPOF (DoS)",
+    "shared_transitive_dos": "1-Broker (DoS)",
+    "shared_two_brokers_dos": "2-Broker (DoS)",
+    "shared_redundant_dos": "4-Replica HA (DoS)",
+    "shared_redundant_dos_faults": "HA faults (DoS)",
+    "shared_spof_leaf": "1-Hop SPOF (Leaf)",
+    "shared_transitive_leaf": "1-Broker (Leaf)",
+    "shared_two_brokers_leaf": "2-Broker (Leaf)",
+    "shared_redundant_leaf": "4-Replica HA (Leaf)",
+    "shared_redundant_leaf_faults": "HA faults (Leaf)",
 }
+ON_PATH_DESIGNS = ("shared_spof", "shared_transitive", "shared_two_brokers", "shared_redundant", "shared_redundant_faults")
+OFF_PATH_DESIGNS = (
+    "shared_spof_dos", "shared_transitive_dos", "shared_two_brokers_dos", "shared_redundant_dos", "shared_redundant_dos_faults",
+    "shared_spof_leaf", "shared_transitive_leaf", "shared_two_brokers_leaf", "shared_redundant_leaf", "shared_redundant_leaf_faults",
+)
 DEPTH = ["No-Dep", "1-Hop", "2-Hop", MAIN]
 
 
@@ -75,8 +94,8 @@ class Data:
         self.arch = read("rq3_architecture")
         self.noise = read("rq4_noise_breach")
         self.front = read("r9_pareto_invariance")
-        self.scaling = read("r6_scaling")
-        self.scale = self.scaling["measurements"]
+        self.scaling = read("r6_scaling") if (folder / "v5_r6_scaling.json").exists() else None
+        self.scale = self.scaling["measurements"] if self.scaling else []
         self.walk = read("walkthrough")
         self.c1_c3 = read("c1_c3") if (folder / "v5_c1_c3.json").exists() else None
         self.dep = read("dep_failover") if (folder / "v5_dep_failover.json").exists() else None

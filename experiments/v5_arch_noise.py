@@ -21,7 +21,7 @@ from experiments.policies import order_for
 from experiments.simulation import RULE_STRENGTHS, Simulator
 from experiments.v5_outcomes import packed_means
 from experiments.v5_planner import Planner, ordered, reachability_schedule
-from experiments.v5_config import PROTOCOL
+from experiments.v5_config import EXP_NO_DEP, NO_DEP, NO_EXP, PROTOCOL
 from experiments.v5_statistics import holm, DRAWS, ENDPOINTS, GRID, LABELS, SEQ, summarize
 from experiments.v5_suite import (CONFIG, LEGACY, MAIN, SEEDS, MODELS, checkpoint, curves,
                                   index_plans, process)
@@ -30,12 +30,23 @@ from vulrg.optimizer import _cost
 from vulrg.scenario import scenario_from_dict
 
 REACH, HOMER = SEQ[1], SEQ[-1]
-DEPTHS = {MAIN: CONFIG, "No-Dep": replace(CONFIG, no_dependency=True),
-          "1-Hop": replace(CONFIG, max_cascade_hops=1), "2-Hop": replace(CONFIG, max_cascade_hops=2)}
-ABLATIONS = {"No-Network": replace(CONFIG, network_mix=0.), "No-Dep": DEPTHS["No-Dep"],
-             "Global-Phi+3Centrality": LEGACY, "Same-Host-Cascade": replace(CONFIG, cascade_mode="same_host"),
-             "Legacy-AV-Foothold": replace(CONFIG, foothold_mode="legacy_av"),
-             "Host-NoisyOR": replace(CONFIG, local_aggregation="noisy_or")}
+DEPTHS = {
+    MAIN: CONFIG,
+    EXP_NO_DEP: replace(CONFIG, no_dependency=True),
+    NO_DEP: replace(CONFIG, no_dependency=True, exposure_conditioned_local=False),
+    "1-Hop": replace(CONFIG, max_cascade_hops=1),
+    "2-Hop": replace(CONFIG, max_cascade_hops=2),
+}
+ABLATIONS = {
+    NO_EXP: replace(CONFIG, exposure_conditioned_local=False),
+    "No-Network": replace(CONFIG, network_mix=0.),
+    EXP_NO_DEP: DEPTHS[EXP_NO_DEP],
+    NO_DEP: DEPTHS[NO_DEP],
+    "Global-Phi+3Centrality": replace(LEGACY, exposure_conditioned_local=True),
+    "Same-Host-Cascade": replace(CONFIG, cascade_mode="same_host"),
+    "Legacy-AV-Foothold": replace(CONFIG, foothold_mode="legacy_av"),
+    "Host-NoisyOR": replace(CONFIG, local_aggregation="noisy_or"),
+}
 PRIORS = ("Pure-EPSS", "Two-tier", "Pure-CVSS", "VulRG-EL")
 FAULTS = dict(failover_failure_prob=.15, common_cause_prob=.10)
 TRIALS = MODELS["M3_sim_ref"]["trials"]
@@ -82,23 +93,31 @@ def architecture(job):
     base = load_named_scenario("Boutique") if boutique else scenario_from_dict(generate(120, seed))
     designs = [("Boutique", 0)] if boutique else [
         ("isolated", 0), ("shared_transitive", 8), ("shared_two_brokers", 8),
-        ("shared_redundant", 8), ("shared_spof_dos", 8),
+        ("shared_redundant", 8),
+        ("shared_spof_dos", 8), ("shared_transitive_dos", 8),
+        ("shared_two_brokers_dos", 8), ("shared_redundant_dos", 8),
+        ("shared_spof_leaf", 8), ("shared_transitive_leaf", 8),
+        ("shared_two_brokers_leaf", 8), ("shared_redundant_leaf", 8),
         *(("shared_spof", f) for f in FANOUTS if f)]
     cached = {}
     rows = []
     for design, fanout in designs:
         s = _matched_scenario(base, seed, design, fanout)
         models = {k: RiskModel(s, cfg) for k, cfg in DEPTHS.items()}
+        noexp_model = RiskModel(s, replace(CONFIG, exposure_conditioned_local=False))
+        variant = "dos" if design.endswith("_dos") else "leaf" if design.endswith("_leaf") else "std"
         for mode in ("instance", "bundle"):
             actions = actions_for(s, mode)
             budgets = budgets_for(actions, GRID)
             model = models[MAIN]
-            key = mode, design == "shared_spof_dos"
+            key = mode, variant
             if key not in cached:
                 cached[key] = external(model, actions, budgets)
-                cached[key]["No-Dep"] = Planner(models["No-Dep"], actions).run(budgets)
+                cached[key][EXP_NO_DEP] = Planner(models[EXP_NO_DEP], actions).run(budgets)
+                cached[key][NO_DEP] = Planner(models[NO_DEP], actions).run(budgets)
             planner = Planner(model, actions)
             plans = {MAIN: planner.run(budgets), "VulRG-0.75": planner.run(budgets, mix=.75),
+                     NO_EXP: Planner(noexp_model, actions).run(budgets),
                      "AttackGraph-Only-Seq": planner.run(budgets, mix=1., attack=True, beam=False),
                      "EPSS": ordered(order_for(model, actions, "EPSS"), budgets)}
             for k in ("1-Hop", "2-Hop"):
@@ -116,8 +135,8 @@ def architecture(job):
                 tags["single_window"] = dict(total=len(ceilings), matches=len(ceilings)-len(mismatch),
                                               mismatched_budgets=mismatch, includes_zero=True)
             rows.append(evaluate(seed, actions, budgets, plans, outcomes(s, seed), **tags))
-            if design == "shared_redundant":
-                tags["design"] = "shared_redundant_faults"
+            if design.removeprefix("shared_") in ("redundant", "redundant_dos", "redundant_leaf"):
+                tags["design"] = design + "_faults"
                 rows.append(evaluate(seed, actions, budgets, plans, outcomes(s, seed, faults=FAULTS), **tags))
     return rows
 
@@ -235,7 +254,7 @@ def summarize_architecture():
             point = data["points"][label]
             if point["feasible"] and len(rows) > 1:
                 holm([point[e]["policies"][k] for e in ENDPOINTS
-                      for k in ("No-Dep", "VulRG-0.75", SEQ[2], REACH, HOMER)])
+                      for k in (EXP_NO_DEP, "VulRG-0.75", SEQ[2], REACH, HOMER)])
         for k in ("single_window", "omitted"):
             if k in rows[0]:
                 data[k] = rows[0][k]
@@ -248,7 +267,7 @@ def summarize_architecture():
     return dict(results=results, fanout=sweep, misspecification=misspec,
                 misspecification_rule="Locked nominal CONFIG planner, model-specific nominal transfer baselines scaled and clipped to [0.05, 0.98], scaled HA fault probability with shared cause held fixed", pool_faults=FAULTS, consumer_count=24,
                 fanout_unit="Pods with three consumers each, zero uses the isolated design",
-                inference=dict(draws=DRAWS, contrast="VulRG-Seq minus comparator, paired topology seeds",
+                inference=dict(draws=DRAWS, contrast="VulRG minus comparator, paired topology seeds",
                                family=PROTOCOL["statistical_inference"]["rq3"],
                                interval="Percentile 95%, single-system cases descriptive"),
                 omission="Planner only, provider arcs or equal count drawn from intra-pod dependencies")

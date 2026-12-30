@@ -339,7 +339,8 @@ class FrozenProtocolTests(unittest.TestCase):
     def test_lock_and_shortcut(self):
         s = load_named_scenario("ES")
         self.assertEqual(CONFIG, Config(prior="Pure-EPSS", phi_mode="connected",
-                                        criticality_weights=(0., 1.), uniform_centrality=True))
+                                        criticality_weights=(0., 1.), uniform_centrality=True,
+                                        exposure_conditioned_local=True))
         with patch("vulrg.model._exact_weighted_betweenness", side_effect=AssertionError), \
                 patch("networkx.pagerank", side_effect=AssertionError):
             for config in (CONFIG, replace(CONFIG, uniform_centrality=False),
@@ -416,7 +417,8 @@ class FrozenProtocolTests(unittest.TestCase):
 
 class ExposureTests(unittest.TestCase):
     def test_config_and_disconnected_assets(self):
-        self.assertRaisesRegex(ValueError, "Invalid model settings", replace, CONFIG, assumed_breach_pi=.25)
+        noexp = replace(CONFIG, exposure_conditioned_local=False)
+        self.assertRaisesRegex(ValueError, "Invalid model settings", replace, noexp, assumed_breach_pi=.25)
         for invalid in (True, False, -0.1, 1.01, float("nan"), "0"):
             with self.assertRaises(ValueError):
                 replace(CONFIG, assumed_breach_pi=invalid)
@@ -428,12 +430,12 @@ class ExposureTests(unittest.TestCase):
         self.assertEqual(set(model.enet0.values()), {0.})
         self.assertEqual(model.initial.host_total, 0.)
         self.assertEqual(RiskModel(scenario, replace(cfg, assumed_breach_pi=1)).risks,
-                         RiskModel(scenario, CONFIG).risks)
+                         RiskModel(scenario, noexp).risks)
 
     def test_frozen_exposure_and_delivery(self):
         from vulrg.scenario import can_remotely_disrupt
         scenario = load_named_scenario("ES")
-        base = RiskModel(scenario, CONFIG)
+        base = RiskModel(scenario, replace(CONFIG, exposure_conditioned_local=False))
         cfg = replace(CONFIG, exposure_conditioned_local=True, criticality_threshold=.9, assumed_breach_pi=.25)
         m = RiskModel(scenario, cfg)
         self.assertLess(len(m.targets), len(scenario.assets))
@@ -489,7 +491,7 @@ class DependencyFailoverTests(unittest.TestCase):
         from experiments import v5_dep_failover as ext
         from experiments.v5_arch_noise import FAULTS
         s = load_named_scenario("ES")
-        full = ext.planning_model(s, ext.EPSS, ext.EXP)
+        full = ext.planning_model(s, ext.EPSS, ext.MAIN)
         nodep = ext.planning_model(s, ext.EPSS, ext.EXP_NO_DEP)
         self.assertEqual(nodep.config, replace(full.config, no_dependency=True))
         self.assertTrue(nodep.config.exposure_conditioned_local)
@@ -514,8 +516,8 @@ class DependencyFailoverTests(unittest.TestCase):
         from experiments.v5_statistics import weights
         rows = []
         for seed, base, exp, nodep in ((1, 8., 2., 5.), (2, 12., 6., 4.)):
-            values = {ext.MAIN: 4., ext.NO_DEP: 5., ext.EXP: exp, ext.EXP_NO_DEP: nodep,
-                      ext.GENERIC: 3., ext.ATTACK: 4.}
+            values = {ext.MAIN: exp, ext.NO_EXP: 4., ext.EXP_NO_DEP: nodep, ext.NO_DEP: 5.,
+                      ext.GENERIC: 3., ext.ATTACK: 4., ext.HOMER: 4.}
             curves = {p: [[base, base]] + [[v, v]] * 20 for p, v in values.items()}
             rows.append(dict(seed=seed, minimum=1, budgets=list(range(21)), curves={"m": curves}))
         table = ext.matched_factorial(rows, "m")
@@ -545,12 +547,12 @@ class DependencyFailoverTests(unittest.TestCase):
                 patch.object(ext, "_matched_scenario", return_value=scenario_from_dict(raw)), \
                 patch.object(ext, "independent_plans", wraps=ext.independent_plans) as independent:
             row = ext.save_seed(job)
-            self.assertEqual(independent.call_count, 4)
+            self.assertEqual(independent.call_count, 6)
             ext.checkpoint(job).write_text(json.dumps(row, allow_nan=False))
             payload = ext.assemble(["primary"])
             json.dumps(payload, allow_nan=False)
         self.assertEqual((payload["version"], payload["extension_version"]), ("5.2.0", "5.3-ext"))
-        self.assertEqual(len(payload["matched_factorial"]), 7 * 2 * 2)
+        self.assertEqual(len(payload["matched_factorial"]), 16 * 2 * 2)
         self.assertEqual(len(payload["failover_sweep"]), 11 * 2 * 2 * 5)
         self.assertEqual(len(payload["scale_control"]), 2 * 2 * 2 * 5)
         self.assertEqual(len(payload["redundancy_calibration"]), 2 * 2 * 2 * 5)
@@ -558,17 +560,21 @@ class DependencyFailoverTests(unittest.TestCase):
         self.assertEqual(len(payload["redundancy_spending"]), 2 * 2)
         for spend in payload["redundancy_spending"]:
             self.assertEqual(set(spend["replica_cost"]), {"1.00", "0.25", "0.00", "nodep", "seq", "nodep_seq"})
-        self.assertEqual(len(payload["decomposition"]), 6 * 2 * 2 * 5)
+        self.assertEqual(len(payload["decomposition"]), 13 * 2 * 2 * 5)
         for entry in payload["decomposition"]:
             self.assertAlmostEqual(sum(entry["channel_shares"].values()), 1.)
             self.assertLessEqual(entry["fh_above_floor"], entry["fh_total"])
         counts = payload["direction_counts"][0]["business_loss"]
         self.assertEqual([counts[k]["dep_under_exp"]["cells"] for k in
-                          ("shared", "distinct_planning", "ha_faults")], [12, 10, 2])
+                          ("shared", "distinct_planning", "on_path", "off_path", "ha_faults")], [30, 24, 10, 20, 6])
+        self.assertEqual(counts["shared"]["vs_best_non_dep"]["cells"], 30)
         for t, design in ((0., ext.HA), (1., ext.HA_FAULTS)):
             tags = dict(prior=ext.EPSS, model="M3")
             matched = ext.one(payload["matched_factorial"], design=design, **tags)
-            self.assertEqual(len(matched["trajectories"][ext.EXP]["business_loss"]), 21)
+            self.assertEqual(len(matched["trajectories"][ext.MAIN]["business_loss"]), 21)
+            self.assertEqual(len(matched["vs_best_non_dep_curves"]["business_loss"]), 21)
+            self.assertEqual(set(matched["vs_best_non_dep"]["business_loss"]),
+                             {"5%", "10%", "15%", "20%", "aurc_21pt"})
             sweep = ext.one(payload["failover_sweep"], budget="10%", t=t, **tags)
             scale = ext.one(payload["scale_control"], budget="10%", design=design, **tags)
             red = ext.one(payload["redundancy_calibration"], budget="10%", design=design, **tags)
@@ -622,11 +628,14 @@ class ScalingTests(unittest.TestCase):
 
 class ReviewControlsTests(unittest.TestCase):
     def test_consistent_cvss_and_alt_layout_invariants(self):
-        from experiments import v5_review_controls as rc
+        from experiments import v5_c1_c3 as c13, v5_review_controls as rc
         raw = generate(120, 13100)
         base = scenario_from_dict(raw)
-        self.assertGreater(rc.count_vector_mismatches(base), 0)
-        consistent = rc.apply_consistent_cvss(base, 13100)
+        self.assertEqual(rc.count_vector_mismatches(base), 0)
+        raw_leg = generate(120, 13100, legacy_cvss=True)
+        leg = scenario_from_dict(raw_leg)
+        self.assertGreater(rc.count_vector_mismatches(leg), 0)
+        consistent = rc.apply_consistent_cvss(leg, 13100)
         self.assertEqual(rc.count_vector_mismatches(consistent), 0)
         self.assertEqual(len(consistent.vulnerabilities), len(base.vulnerabilities))
         alt_iso = rc.build_alt_layout(base, 13100, "alt_isolated")
@@ -635,5 +644,20 @@ class ReviewControlsTests(unittest.TestCase):
                 continue
             sc = rc.build_alt_layout(base, 13100, arch)
             self.assertEqual(replace(sc, dependencies=alt_iso.dependencies), alt_iso)
-        self.assertEqual(len(rc.evaluate_boutique()), 12)
+        boutique = rc.evaluate_boutique()
+        self.assertEqual(len(boutique), 12)
+        self.assertIn(c13.NO_EXP, boutique[0]["points"]["10%"]["business_loss"]["policies"])
+        self.assertIn(c13.MAIN, boutique[0]["points"]["10%"]["business_loss"]["policies"])
+
+    def test_factorial_holm_includes_exp_nodep(self):
+        from experiments import v5_c1_c3 as c13
+        rows = []
+        for seed, diff in ((1, 2.), (2, 3.)):
+            curves = {p: [[10., 10.]] + [[4., 4.] if p != c13.EXP_NO_DEP else [4. + diff, 4. + diff]] * 20
+                      for p in c13.FACTORIAL}
+            rows.append(dict(seed=seed, minimum=1, budgets=list(range(21)), curves={"M3": curves}))
+        out = c13.comparison(rows, "M3", c13.FACTORIAL, factorial=True)
+        st = out["points"]["10%"]["business_loss"]["policies"][c13.EXP_NO_DEP]
+        self.assertIsNotNone(st["p_holm"])
+        self.assertGreaterEqual(st["p_holm"], st["p_raw"])
 

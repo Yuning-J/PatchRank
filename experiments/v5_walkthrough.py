@@ -86,8 +86,8 @@ def three_way(model):
     actions = actions_for(scenario)
     pair_model = RiskModel(scenario, replace(CONFIG, edge_bundle_cap=2))
     mway_model = RiskModel(scenario, CONFIG)
-    pair_plan = Planner(pair_model, actions).run([3], beam=True)[0]
-    mway_plan = Planner(mway_model, actions).run([3], beam=True)[0]
+    pair_plan = Planner(pair_model, actions).run([3], beam=False)[0]
+    mway_plan = Planner(mway_model, actions).run([3], beam=False)[0]
     from vulrg.optimizer import exact_oracle_portfolios
     oracle_plan = exact_oracle_portfolios(mway_model, actions, [3])[3]
     base_sys = mway_model.full(()).system
@@ -138,6 +138,8 @@ def build():
             stats.append(dict(inventory=name, mode=mode, seed=seed, **counts))
 
     census = {}
+    ties_detail = {}
+
     def count(name, model):
         row = census.setdefault(name, dict(snapshots=0, edges=0, ge2=0, ge3=0,
                                            top_tied_ge2=0, top_tied_ge3=0))
@@ -149,18 +151,54 @@ def build():
                 row[f"ge{n}"] += len(strengths) >= n
                 row[f"top_tied_ge{n}"] += len(strengths) >= n and strengths[0] == strengths[n-1]
 
+    def count_ties(key, model):
+        row = ties_detail.setdefault(key, dict(
+            snapshots=0, multi_edges=0, active_edges=0,
+            all_tie_eq0=0, all_tie_le001=0, all_tie_le005=0,
+            above_tie_eq0=0, above_tie_le001=0, above_tie_le005=0,
+        ))
+        row["snapshots"] += 1
+        for e, keys in model.edge_instances.items():
+            all_s = sorted((model.exploit_values[k] for k in keys), reverse=True)
+            abv_s = sorted((model.exploit_values[k] for k in keys if model.exploit_values[k] > model.edge_floor(e)),
+                           reverse=True)
+            if len(all_s) >= 2:
+                row["multi_edges"] += 1
+                gap = all_s[0] - all_s[1]
+                row["all_tie_eq0"] += gap == 0.0
+                row["all_tie_le001"] += gap <= 0.01 + 1e-12
+                row["all_tie_le005"] += gap <= 0.05 + 1e-12
+            if len(abv_s) >= 2:
+                row["active_edges"] += 1
+                gap = abv_s[0] - abv_s[1]
+                row["above_tie_eq0"] += gap == 0.0
+                row["above_tie_le001"] += gap <= 0.01 + 1e-12
+                row["above_tie_le005"] += gap <= 0.05 + 1e-12
+
+    cvss_cfg = replace(CONFIG, prior="Pure-CVSS")
     count("ES", models["ES"])
+    count_ties("ES/Pure-EPSS", models["ES"])
+    count_ties("ES/Pure-CVSS", RiskModel(models["ES"].scenario, cvss_cfg))
     for _, seed, quarter, rep in mixed_jobs():
         scenario, _ = realized_inventory(seed, quarter, placement_rep=rep)
-        count("M1", RiskModel(scenario, CONFIG))
+        m_epss = RiskModel(scenario, CONFIG)
+        count("M1", m_epss)
+        count_ties("M1/Pure-EPSS", m_epss)
+        count_ties("M1/Pure-CVSS", RiskModel(scenario, cvss_cfg))
     for name, model in models.items():
         record(name, model, 0)
     for seed in SEEDS:
-        model = RiskModel(scenario_from_dict(generate(120, seed)), CONFIG)
+        sc_planted = scenario_from_dict(generate(120, seed))
+        model = RiskModel(sc_planted, CONFIG)
         record("Enterprise-120", model, seed)
         count("Enterprise-120", model)
-    return dict(tie_census=census, es=es, closure=closure(models["ES"], es), pairs=pairs(models["ES"]),
-                three_way=three_way(models["ES"]), bind=advisory(models["ES"]),
+        count_ties("Enterprise-120 (planted)/Pure-EPSS", model)
+        count_ties("Enterprise-120 (planted)/Pure-CVSS", RiskModel(sc_planted, cvss_cfg))
+        sc_untied = scenario_from_dict(generate(120, seed, untied_relays=True))
+        count_ties("Enterprise-120 (untied)/Pure-EPSS", RiskModel(sc_untied, CONFIG))
+        count_ties("Enterprise-120 (untied)/Pure-CVSS", RiskModel(sc_untied, cvss_cfg))
+    return dict(tie_census=census, ties_detail=ties_detail, es=es, closure=closure(models["ES"], es),
+                pairs=pairs(models["ES"]), three_way=three_way(models["ES"]), bind=advisory(models["ES"]),
                 np_factorial=factorial, oracle_states=stats,
                 counting="All budgets, one empty state per unconstrained block, attainable block cost cells")
 

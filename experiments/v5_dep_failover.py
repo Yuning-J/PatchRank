@@ -15,11 +15,13 @@ import numpy as np
 from data.scenarios.synthetic_generator import generate
 from experiments.architecture import _matched_scenario
 from experiments.evaluation import budgets_for
+from experiments.homer_mulval import homer_hardening_schedules
 from experiments.v5_arch_noise import FAULTS, TRIALS, evaluate, outcomes
 from experiments.v5_c1_c3 import ATTACK, CHECKS, EPSS, GENERIC, PRIORS, ledger, portfolio_summary
-from experiments.v5_config import ENTERPRISE, EXP, MAIN, PROTOCOL, REACH, one
+from experiments.v5_config import (ENTERPRISE, EXP, EXP_NO_DEP, HOMER, MAIN, NO_DEP, NO_EXP,
+                                   OFF_PATH_DESIGNS, ON_PATH_DESIGNS, PROTOCOL, REACH, one)
 from experiments.v5_planner import Planner, reachability_schedule
-from experiments.v5_statistics import (DRAWS, ENDPOINTS, GRID, INDICES, LABELS, holm, paired,
+from experiments.v5_statistics import (DRAWS, ENDPOINTS, GRID, INDICES, LABELS, TRAP, holm, paired,
                                        summarize, summary_values, weights)
 from experiments.v5_suite import CONFIG, OUTPUT, checkpoint, process, write_payload
 from vulrg import RiskModel, actions_for
@@ -30,34 +32,36 @@ EXTENSION = PROTOCOL["post_hoc_extensions"]
 FACTORIAL = EXTENSION["matched_dependency_factorial"]
 SPLITS = {name: range(lo, hi + 1) for name, (lo, hi) in FACTORIAL["splits"].items()}
 POLICIES = FACTORIAL["comparators"]
+NON_DEP_COMPARATORS = [EXP_NO_DEP, GENERIC, ATTACK, HOMER]
 MODELS = FACTORIAL["models"]
 DESIGNS = FACTORIAL["designs"]
 SWEEP = EXTENSION["fixed_plan_failover_sweep"]
 HA, HA_FAULTS = EXTENSION["phi_scale_control"]["design"]
 REDUNDANCY_CAL = EXTENSION["redundancy_calibration"]
 GAMMAS = tuple(REDUNDANCY_CAL["gammas"])
-NO_DEP, EXP_NO_DEP = "No-Dep", "Exp-No-Dep"
 # Each pair contributes its first residual minus its second.
-DEP_PAIRS = {"dep_under_exp": (EXP, EXP_NO_DEP), "dep_under_seq": (MAIN, NO_DEP)}
-CONTRASTS = DEP_PAIRS | {"exp_under_dep": (EXP, MAIN), "exp_vs_reach": (EXP, GENERIC)}
-SCALES = {"each_own": (EXP, EXP_NO_DEP), "both_full": (EXP, "Exp-No-Dep@full"),
-          "both_no_dep": ("VulRG-Exp@no_dep", EXP_NO_DEP)}
-RED_POLICIES = {1.0: EXP, 0.25: "VulRG-Exp@g=0.25", 0.0: "VulRG-Exp@g=0.0"}
+DEP_PAIRS = {"dep_under_exp": (MAIN, EXP_NO_DEP), "dep_under_seq": (NO_EXP, NO_DEP)}
+CONTRASTS = DEP_PAIRS | {"exp_under_dep": (MAIN, NO_EXP), "exp_vs_reach": (MAIN, GENERIC)}
+SCALES = {"each_own": (MAIN, EXP_NO_DEP), "both_full": (MAIN, "Exp-No-Dep@full"),
+          "both_no_dep": ("VulRG@no_dep", EXP_NO_DEP)}
+RED_POLICIES = {1.0: MAIN, 0.25: "VulRG@g=0.25", 0.0: "VulRG@g=0.0"}
 REDUNDANCY_PAIRS = {
-    "dep_g100": (EXP, EXP_NO_DEP),
-    "dep_g025": ("VulRG-Exp@g=0.25", EXP_NO_DEP),
-    "dep_g000": ("VulRG-Exp@g=0.0", EXP_NO_DEP),
-    "cal_025_vs_100": ("VulRG-Exp@g=0.25", EXP),
-    "cal_000_vs_100": ("VulRG-Exp@g=0.0", EXP),
+    "dep_g100": (MAIN, EXP_NO_DEP),
+    "dep_g025": ("VulRG@g=0.25", EXP_NO_DEP),
+    "dep_g000": ("VulRG@g=0.0", EXP_NO_DEP),
+    "cal_025_vs_100": ("VulRG@g=0.25", MAIN),
+    "cal_000_vs_100": ("VulRG@g=0.0", MAIN),
 }
 REPORT_INDICES = [*INDICES, GRID.index(.4)]
 REPORT = [*LABELS[:-1], "40%", LABELS[-1]]
+D3_INDICES = [GRID.index(.05), GRID.index(.10), GRID.index(.15), GRID.index(.20)]
+D3_LABELS = ("5%", "10%", "15%", "20%", "aurc_21pt")
 SIDE_FILES = {"failover_sweep": "V53Failover", "scale_control": "V53Scale", "redundancy_cal": "V53Red"}
 
 
 def planning_model(scenario, prior, policy, redundancy_factor=1.0):
     config = replace(CONFIG, prior=prior, no_dependency=policy in (NO_DEP, EXP_NO_DEP),
-                     exposure_conditioned_local=policy in (EXP, EXP_NO_DEP),
+                     exposure_conditioned_local=policy in (MAIN, EXP_NO_DEP),
                      redundancy_factor=redundancy_factor)
     return RiskModel(scenario, config)
 
@@ -80,6 +84,8 @@ def independent_plans(scenario, prior, actions, budgets, model, planner):
         EXP_NO_DEP: Planner(nodep, actions).run(budgets),
         GENERIC: reachability_schedule(model, actions, budgets, prior=prior),
         ATTACK: planner.run(budgets, mix=1., attack=True, beam=False),
+        HOMER: homer_hardening_schedules(scenario, actions, budgets, strict_exact=True,
+                                         atomic_mode="epss" if prior == EPSS else "pure_cvss"),
     }
     return plans, nodep
 
@@ -87,13 +93,13 @@ def independent_plans(scenario, prior, actions, budgets, model, planner):
 def scale_control(full, nodep, actions, budgets):
     """Only the arm whose scale changes requires a new schedule."""
     return {"Exp-No-Dep@full": Planner(with_phi(nodep, full.phi), actions).run(budgets),
-            "VulRG-Exp@no_dep": Planner(with_phi(full, nodep.phi), actions).run(budgets)}
+            "VulRG@no_dep": Planner(with_phi(full, nodep.phi), actions).run(budgets)}
 
 
 def redundancy_control(scenario, prior, actions, budgets):
     """Vary only the planner's replica-group attenuation on 4-Replica HA."""
     return {
-        RED_POLICIES[g]: Planner(planning_model(scenario, prior, EXP, redundancy_factor=g), actions).run(budgets)
+        RED_POLICIES[g]: Planner(planning_model(scenario, prior, MAIN, redundancy_factor=g), actions).run(budgets)
         for g in GAMMAS if g != 1.0
     }
 
@@ -107,7 +113,7 @@ def replica_spending(scenario, plans, budgets):
                        if any(scenario.vulnerabilities[k].component in replica_cids for k in a.instances))
             for label, idx in CHECKS.items()
         }
-    for key, pol in (("nodep", EXP_NO_DEP), ("seq", MAIN), ("nodep_seq", NO_DEP)):
+    for key, pol in (("nodep", EXP_NO_DEP), ("seq", NO_EXP), ("nodep_seq", NO_DEP)):
         spent[key] = {
             label: sum(a.cost for a in plans[pol][idx]
                        if any(scenario.vulnerabilities[k].component in replica_cids for k in a.instances))
@@ -116,23 +122,23 @@ def replica_spending(scenario, plans, budgets):
     return spent | {"budgets": {label: budgets[idx] for label, idx in CHECKS.items()}}
 
 
-def decomposition(model, conditioned, nodep, plans):
-    """Use one unconditioned ledger per design and prior for all five portfolios."""
-    vs = model.scenario.vulnerabilities
+def decomposition(noexp, conditioned, nodep, plans):
+    """Use the unconditioned ledger per design and prior plus own conditioned indices."""
+    vs = noexp.scenario.vulnerabilities
     exposure = conditioned.enet0
     median = np.median(list(exposure.values()))
-    exposed = {k for keys in model.edge_instances.values() for k in keys}
-    above = {k for edge, keys in model.edge_instances.items() for k in keys
-             if model.exploit_values[k] > model.edge_floor(edge)}
-    own = {EXP: conditioned, EXP_NO_DEP: nodep}
-    for policy in (MAIN, EXP, EXP_NO_DEP, GENERIC, ATTACK):
+    exposed = {k for keys in noexp.edge_instances.values() for k in keys}
+    above = {k for edge, keys in noexp.edge_instances.items() for k in keys
+             if noexp.exploit_values[k] > noexp.edge_floor(edge)}
+    own = {MAIN: conditioned, EXP_NO_DEP: nodep}
+    for policy in (MAIN, NO_EXP, EXP_NO_DEP, GENERIC, ATTACK):
         for label, index in CHECKS.items():
             plan = plans[policy][index]
             values = np.repeat([exposure[vs[a.id].asset] for a in plan], [a.cost for a in plan])
-            fh0 = sum(a.cost for a in plan if not can_gain_foothold(vs[a.id], model.config.foothold_mode))
+            fh0 = sum(a.cost for a in plan if not can_gain_foothold(vs[a.id], noexp.config.foothold_mode))
             entry = dict(policy=policy, budget=label, spent=_cost(plan), exposure=values.tolist(),
                          le_asset_median=int(np.count_nonzero(values <= median)), fh0=fh0,
-                         fh_total=len(exposed), fh_above_floor=len(above), baseline=ledger(model, plan))
+                         fh_total=len(exposed), fh_above_floor=len(above), baseline=ledger(noexp, plan))
             if policy in own:
                 entry["own"] = ledger(own[policy], plan)
             yield entry
@@ -155,7 +161,7 @@ def project(row, policies, **tags):
 
 
 def failover_sweep(seed, scenario, actions, budgets, arms, endpoints):
-    fixed = {prior: {p: arm[p] for p in (EXP, EXP_NO_DEP, MAIN, NO_DEP)} for prior, arm in arms.items()}
+    fixed = {prior: {p: arm[p] for p in (MAIN, EXP_NO_DEP, NO_EXP, NO_DEP)} for prior, arm in arms.items()}
     for t in SWEEP["t_grid"]:
         rates = fault_rates(t)
         row = endpoints.get(t)
@@ -171,24 +177,25 @@ def dep_failover_seed(job):
     result = dict(seed=seed, matched=[], decomposition=[], failover_sweep=[],
                   scale_control=[], redundancy_cal=[], redundancy_spending=[])
     for design in DESIGNS:
-        if design == HA_FAULTS:
+        if design.endswith("_faults"):
             continue
-        # _matched_scenario checks equality modulo dependencies, with a separate DoS inventory.
+        # _matched_scenario checks equality modulo dependencies, with separate DoS and Leaf variants.
         scenario = _matched_scenario(base, seed, design, 0 if design == "isolated" else 8)
         actions = actions_for(scenario)
         budgets = budgets_for(actions, GRID)
         arms = {}
+        variant = "dos" if design.endswith("_dos") else "leaf" if design.endswith("_leaf") else "std"
         for prior in PRIORS:
-            model = planning_model(scenario, prior, MAIN)
-            full = planning_model(scenario, prior, EXP)
-            planner = Planner(model, actions)
-            key = prior, design == "shared_spof_dos"
+            noexp = planning_model(scenario, prior, NO_EXP)
+            full = planning_model(scenario, prior, MAIN)
+            planner = Planner(noexp, actions)
+            key = prior, variant
             if key not in cached:
-                cached[key] = independent_plans(scenario, prior, actions, budgets, model, planner)
+                cached[key] = independent_plans(scenario, prior, actions, budgets, noexp, planner)
             independent, nodep = cached[key]
-            plans = independent | {MAIN: planner.run(budgets), EXP: Planner(full, actions).run(budgets)}
+            plans = independent | {NO_EXP: planner.run(budgets), MAIN: Planner(full, actions).run(budgets)}
             result["decomposition"].append(dict(design=design, prior=prior, seed=seed,
-                decomposition=list(decomposition(model, full, nodep, plans))))
+                decomposition=list(decomposition(noexp, full, nodep, plans))))
             if design == HA:
                 plans.update(scale_control(full, nodep, actions, budgets))
                 plans.update(redundancy_control(scenario, prior, actions, budgets))
@@ -199,16 +206,18 @@ def dep_failover_seed(job):
 
         nominal = evaluate_plans(seed, scenario, actions, budgets, arms)
         result["matched"].append(project(nominal, POLICIES, design=design))
-        if design == HA:
+        if design in ("shared_redundant", "shared_redundant_dos", "shared_redundant_leaf"):
+            fault_design = design + "_faults"
             faulty = evaluate_plans(seed, scenario, actions, budgets, arms, FAULTS)
-            result["matched"].append(project(faulty, POLICIES, design=HA_FAULTS))
-            scale_policies = tuple(dict.fromkeys(p for pair in SCALES.values() for p in pair))
-            red_policies = tuple(dict.fromkeys(p for pair in REDUNDANCY_PAIRS.values() for p in pair))
-            for name, row in ((HA, nominal), (HA_FAULTS, faulty)):
-                result["scale_control"].append(project(row, scale_policies, design=name))
-                result["redundancy_cal"].append(project(row, red_policies, design=name))
-            result["failover_sweep"] = list(failover_sweep(
-                seed, scenario, actions, budgets, arms, {0.: nominal, 1.: faulty}))
+            result["matched"].append(project(faulty, POLICIES, design=fault_design))
+            if design == HA:
+                scale_policies = tuple(dict.fromkeys(p for pair in SCALES.values() for p in pair))
+                red_policies = tuple(dict.fromkeys(p for pair in REDUNDANCY_PAIRS.values() for p in pair))
+                for name, row in ((HA, nominal), (HA_FAULTS, faulty)):
+                    result["scale_control"].append(project(row, scale_policies, design=name))
+                    result["redundancy_cal"].append(project(row, red_policies, design=name))
+                result["failover_sweep"] = list(failover_sweep(
+                    seed, scenario, actions, budgets, arms, {0.: nominal, 1.: faulty}))
     return result
 
 
@@ -252,6 +261,58 @@ def contrasts(rows, metric, pairs, *, factorial=False, apply_holm=None):
     return results
 
 
+def vs_best_non_dep_summary(rows, metric):
+    """Compare VulRG against best(Exp-No-Dep, Reachability-Seq, AttackGraph-Only-Seq, Homer-Hardening-Seq)."""
+    pols = [MAIN] + NON_DEP_COMPARATORS
+    raw_grid = np.array([[r["curves"][metric][k] for k in pols] for r in rows])  # (n_seeds, n_pols, 21, 2)
+    base = raw_grid[:, 0, 0, :]  # (n_seeds, 2)
+    seeds = tuple(r["seed"] for r in rows)
+    draws = weights(seeds) if len(set(seeds)) > 1 else None
+    curve_out = {}
+    summary_out = {}
+    for j, ep in enumerate(ENDPOINTS):
+        denom = base[:, j]
+        if denom.sum() <= 0:
+            curve_out[ep] = None
+            summary_out[ep] = None
+            continue
+        # Normalized cohort curves at each of the 21 grid points
+        ratios_21 = raw_grid[:, :, :, j].sum(axis=0) / denom.sum()  # (n_pols, 21)
+        curve_rows = []
+        for idx, frac in enumerate(GRID):
+            comp_idx = 1 + int(np.argmin(ratios_21[1:, idx]))
+            diff_raw = raw_grid[:, 0, idx, j] - raw_grid[:, comp_idx, idx, j]
+            est = float(diff_raw.sum() / denom.sum())
+            samples = None if draws is None else (draws @ diff_raw) / (draws @ denom)
+            st = paired(est, samples)
+            curve_rows.append(dict(
+                fraction=float(frac), budget_pct=int(round(frac * 100)),
+                best_comparator=pols[comp_idx], vulrg=float(ratios_21[0, idx]),
+                best_non_dep=float(ratios_21[comp_idx, idx]),
+                delta=st["delta"], ci95=st["ci95"], p_raw=st["p_raw"],
+            ))
+        curve_out[ep] = curve_rows
+        # Summary checkpoints: 5%, 10%, 15%, 20%, aurc_21pt
+        aurc_vals = TRAP(raw_grid[:, :, :, j], GRID, axis=2)  # (n_seeds, n_pols)
+        aurc_ratios = aurc_vals.sum(axis=0) / denom.sum()
+        ep_sum = {}
+        for idx, lbl in zip(D3_INDICES, D3_LABELS[:-1], strict=True):
+            c_row = curve_rows[idx]
+            ep_sum[lbl] = {k: c_row[k] for k in ("best_comparator", "vulrg", "best_non_dep", "delta", "ci95", "p_raw")}
+        comp_idx = 1 + int(np.argmin(aurc_ratios[1:]))
+        diff_raw = aurc_vals[:, 0] - aurc_vals[:, comp_idx]
+        est = float(diff_raw.sum() / denom.sum())
+        samples = None if draws is None else (draws @ diff_raw) / (draws @ denom)
+        st = paired(est, samples)
+        ep_sum["aurc_21pt"] = dict(
+            best_comparator=pols[comp_idx], vulrg=float(aurc_ratios[0]),
+            best_non_dep=float(aurc_ratios[comp_idx]),
+            delta=st["delta"], ci95=st["ci95"], p_raw=st["p_raw"],
+        )
+        summary_out[ep] = ep_sum
+    return summary_out, curve_out
+
+
 def matched_factorial(rows, metric, **tags):
     table = summarize(rows, metric, POLICIES, inference=True, extended=True)
     tests = contrasts(rows, metric, CONTRASTS, factorial=True)
@@ -259,7 +320,9 @@ def matched_factorial(rows, metric, **tags):
         if point["feasible"]:
             for endpoint in ENDPOINTS:
                 point[endpoint]["contrasts"] = tests[label][endpoint]
-    return dict(**tags, model=metric, mode="instance", reference=MAIN, bootstrap_draws=DRAWS, **table)
+    vs_best, vs_best_curves = vs_best_non_dep_summary(rows, metric)
+    return dict(**tags, model=metric, mode="instance", reference=MAIN, bootstrap_draws=DRAWS,
+                vs_best_non_dep=vs_best, vs_best_non_dep_curves=vs_best_curves, **table)
 
 
 def summarize_decomposition(rows):
@@ -275,30 +338,40 @@ def summarize_decomposition(rows):
 
 
 def direction_counts(tables, splits):
-    """Count signs across evaluation cells. HA faults reuse the nominal HA schedules."""
+    """Count signs across all shared, on-path, off-path, distinct-planning, and HA-fault cells."""
     def count(cells, label, endpoint, name):
-        records = [r["points"][label][endpoint]["contrasts"][name] for r in cells]
+        if name == "vs_best_non_dep":
+            if label not in D3_LABELS:
+                return None
+            records = [r["vs_best_non_dep"][endpoint][label] for r in cells]
+        else:
+            records = [r["points"][label][endpoint]["contrasts"][name] for r in cells]
         return dict(cells=len(records), negative=sum(x["delta"] < 0 for x in records),
                     positive=sum(x["delta"] > 0 for x in records), zero=sum(x["delta"] == 0 for x in records),
                     below_zero=sum(x["ci95"] is not None and x["ci95"][1] < 0 for x in records),
                     above_zero=sum(x["ci95"] is not None and x["ci95"][0] > 0 for x in records))
 
     shared = [r for r in tables if r["design"] != "isolated"]
+    on_path_set = set(ON_PATH_DESIGNS)
+    off_path_set = set(OFF_PATH_DESIGNS)
     groups = {s: [s] for s in splits}
     if "primary" in splits and "second" in splits:
         groups["primary+second"] = ["primary", "second"]
     for split, members in groups.items():
         for prior in PRIORS:
             cells = [r for r in shared if r["split"] in members and r["prior"] == prior]
-            distinct = [r for r in cells if r["design"] != HA_FAULTS]
-            faults = [r for r in cells if r["design"] == HA_FAULTS]
+            distinct = [r for r in cells if not r["design"].endswith("_faults")]
+            on_path = [r for r in cells if r["design"] in on_path_set]
+            off_path = [r for r in cells if r["design"] in off_path_set]
+            faults = [r for r in cells if r["design"].endswith("_faults")]
+            panels_map = (("shared", cells), ("distinct_planning", distinct),
+                          ("on_path", on_path), ("off_path", off_path), ("ha_faults", faults))
             for label in REPORT:
                 row = dict(split=split, prior=prior, budget=label)
                 for endpoint in ENDPOINTS:
-                    row[endpoint] = {key: {name: count(panel, label, endpoint, name)
-                                           for name in (*CONTRASTS, "interaction")}
-                                     for key, panel in (("shared", cells), ("distinct_planning", distinct),
-                                                        ("ha_faults", faults))}
+                    names = (*CONTRASTS, "interaction", "vs_best_non_dep")
+                    row[endpoint] = {key: {n: count(panel, label, endpoint, n) for n in names if count(panel, label, endpoint, n) is not None}
+                                     for key, panel in panels_map}
                 yield row
 
 
@@ -466,13 +539,13 @@ def verify(payload, folder=OUTPUT):
     c1 = archives["c1_c3"]
     for split, key in (("primary", "primary"), ("second", "held_out")):
         for ref in c1[key]:
-            compare("c1_c3", ref, split, EPSS, (MAIN, EXP, GENERIC, ATTACK))
+            compare("c1_c3", ref, split, EPSS, (MAIN, NO_EXP, EXP_NO_DEP, NO_DEP, GENERIC, ATTACK, HOMER))
     for ref in c1["factorial"]:
         if ref["inventory"] == ENTERPRISE:
-            compare("c1_c3", ref, "primary", ref["prior"], (MAIN, EXP, GENERIC, ATTACK))
+            compare("c1_c3", ref, "primary", ref["prior"], (MAIN, EXP_NO_DEP, GENERIC, ATTACK, HOMER))
     for ref in archives["rq3_architecture"]["results"]:
         if ref["mode"] == "instance" and ref["design"] in DESIGNS and ref["model"] in MODELS:
-            compare("rq3_architecture", ref, "primary", EPSS, (MAIN, NO_DEP, GENERIC, ATTACK))
+            compare("rq3_architecture", ref, "primary", EPSS, (MAIN, EXP_NO_DEP, NO_EXP, NO_DEP, GENERIC, ATTACK, HOMER))
     if set(checks) != set(paths):
         raise ValueError("Missing overlapping results")
     return dict(tolerance=tolerance, archives=checks)

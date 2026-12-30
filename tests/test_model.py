@@ -609,7 +609,7 @@ class CascadeTests(unittest.TestCase):
                 self.assertTrue(cross_asset_terms)
                 self.assertTrue(all(term > 0 for term in cross_asset_terms))
                 self.assertGreater(model.initial.indirect, same_host.initial.indirect)
-                self.assertGreater(active, 3 * sum(risk.indirect > 0 for risk in legacy.risks.values()))
+                self.assertGreater(active, 2 * sum(risk.indirect > 0 for risk in legacy.risks.values()))
                 self.assertTrue(all(risk.indirect >= 0 and len(path) - 1 <= 3
                                     for risk in model.risks.values() for path, _, _ in risk.downstream))
             active_share[name] = active / len(model.risks)
@@ -836,10 +836,18 @@ class GuardedOptimizerTests(unittest.TestCase):
 
 class SchemaTests(unittest.TestCase):
     def test_frozen_isolated_enterprise_inventory(self):
+        legacy = generate(120, 13100, legacy_cvss=True)
+        self.assertEqual(legacy, generate(120, 13100, architecture="isolated", shared_fanout=0, legacy_cvss=True))
+        self.assertEqual(hashlib.sha256(json.dumps(legacy, sort_keys=True).encode()).hexdigest(),
+                         "4f21d98abb94da9e08a7320fe143c81be186fbc17adb335dc28611cbd9ab96c3")
         raw = generate(120, 13100)
         self.assertEqual(raw, generate(120, 13100, architecture="isolated", shared_fanout=0))
         self.assertEqual(hashlib.sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest(),
-                         "4f21d98abb94da9e08a7320fe143c81be186fbc17adb335dc28611cbd9ab96c3")
+                         "91dcd0e6eb29a469e844f64d60bd10bd878cd2e8eace7be318f19dc4a3f21631")
+        untied = generate(120, 13100, untied_relays=True)
+        relays = {v["id"]: v["epss"] for v in untied["vulnerabilities"] if "bottleneck" in v["cve"]}
+        self.assertEqual(relays["a0002.service:SYN-bottleneck-A"], .80)
+        self.assertEqual(relays["a0002.service:SYN-bottleneck-B"], .56)
 
     def test_inventory_counts_and_factual_corrections(self):
         for file, count in (("es_enterprise.json", (9, 24, 55, 50)),

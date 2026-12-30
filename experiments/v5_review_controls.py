@@ -29,7 +29,7 @@ from experiments.homer_mulval import HomerEvaluator
 from experiments.simulation import Simulator
 from experiments.v5_arch_noise import FAULTS, TRIALS, outcomes
 from experiments.v5_c1_c3 import BOTH, CVSS, EPSS, PRIORS, WINDOW
-from experiments.v5_config import AREA, C, DESIGNS, ENTERPRISE, EXP, L, MAIN, MAIN_CONFIG, PROTOCOL
+from experiments.v5_config import AREA, C, DESIGNS, ENTERPRISE, EXP, L, MAIN, MAIN_CONFIG, NO_EXP, PROTOCOL
 from experiments.v5_dep_failover import (
     EXP_NO_DEP,
     HA,
@@ -40,14 +40,16 @@ from experiments.v5_dep_failover import (
     SPLITS,
     budget_interaction,
     contrasts,
+    decomposition as failover_decomposition,
     evaluate_plans,
     planning_model,
     project,
     redundancy_control,
     replica_spending,
+    summarize_decomposition,
 )
 from experiments.v5_outcomes import RealizedOutcomeSimulator, cohorts, realized_inventory
-from experiments.v5_planner import Planner
+from experiments.v5_planner import Planner, reachability_schedule
 from experiments.v5_statistics import DRAWS, ENDPOINTS, GRID, holm, paired, summarize, summary_values, weights
 from experiments.v5_suite import M1, mixed_jobs, realized_curves, write_payload
 from vulrg import RiskModel, actions_for
@@ -64,6 +66,15 @@ ALT_DESIGNS = (
 )
 SHARED_DESIGNS = tuple(d for d in DESIGNS if d != "isolated")
 DEPTH_DESIGNS = ("shared_spof", "shared_transitive", "shared_two_brokers", "shared_redundant", "shared_spof_dos")
+LEGACY_CTRL_DESIGNS = (
+    "isolated",
+    "shared_spof",
+    "shared_transitive",
+    "shared_two_brokers",
+    "shared_redundant",
+    "shared_redundant_faults",
+    "shared_spof_dos",
+)
 DEPTH_PAIRS = {
     "h3_vs_h1": ("Exp-H3", "Exp-H1"),
     "h3_vs_h2": ("Exp-H3", "Exp-H2"),
@@ -227,37 +238,42 @@ def _horizon_schedules(scenario, actions, budgets, prior):
 
 def _seed_controls_worker(job):
     _, seed = job
-    base_orig = scenario_from_dict(generate(120, seed))
-    orig_scenarios = {
-        d: _matched_scenario(base_orig, seed, d, 0 if d == "isolated" else 8)
-        for d in DESIGNS if d != HA_FAULTS
+    base_cons = scenario_from_dict(generate(120, seed))
+    cons_scenarios = {
+        d: _matched_scenario(base_cons, seed, d, 0 if d == "isolated" else 8)
+        for d in DEPTH_DESIGNS if d != HA_FAULTS
+    }
+    base_leg = scenario_from_dict(generate(120, seed, legacy_cvss=True))
+    leg_scenarios = {
+        d: _matched_scenario(base_leg, seed, d, 0 if d == "isolated" else 8, legacy_cvss=True)
+        for d in LEGACY_CTRL_DESIGNS if d != HA_FAULTS
     }
 
-    # 1. Baseline CVSS vs vector mismatch count on HA (matches synthetic_generator.py output)
-    ha_orig = orig_scenarios[HA]
-    mismatch_count = sum(
-        abs(round(float(CVSS3(v.cvss_vector).base_score), 1) - round(v.cvss, 1)) > 1e-9
-        for v in ha_orig.vulnerabilities.values()
-    )
-    distinct_vecs = {v.cvss_vector for v in ha_orig.vulnerabilities.values()}
+    # 1. Baseline consistent-CVSS audit vs legacy CVSS mismatch audit
+    ha_cons = cons_scenarios[HA]
+    ha_leg = leg_scenarios[HA]
+    cons_mismatches = count_vector_mismatches(ha_cons)
+    mismatch_count = count_vector_mismatches(ha_leg)
+    distinct_vecs = {v.cvss_vector for v in ha_cons.vulnerabilities.values()}
+    legacy_distinct_vecs = {v.cvss_vector for v in ha_leg.vulnerabilities.values()}
 
-    # 2. Matched VulRG-Exp horizon depth (H=1,2,3 vs Exp-No-Dep) on original inventories
+    # 2. Matched VulRG horizon depth (H=1,2,3 vs Exp-No-Dep) on default consistent-CVSS inventories
     depth_rows = []
     cached_nodep = {}
     for design in DEPTH_DESIGNS:
-        sc = orig_scenarios[design]
+        sc = cons_scenarios[design]
         actions = actions_for(sc)
         budgets = budgets_for(actions, GRID)
         arms = {}
+        variant = "dos" if design.endswith("_dos") else "leaf" if design.endswith("_leaf") else "std"
         for prior in PRIORS:
-            dos = design == "shared_spof_dos"
-            if (prior, dos) not in cached_nodep:
-                cached_nodep[prior, dos] = Planner(planning_model(sc, prior, EXP_NO_DEP), actions).run(budgets)
-            full = planning_model(sc, prior, EXP)
+            if (prior, variant) not in cached_nodep:
+                cached_nodep[prior, variant] = Planner(planning_model(sc, prior, EXP_NO_DEP), actions).run(budgets)
+            full = planning_model(sc, prior, MAIN)
             h1 = RiskModel(sc, replace(full.config, max_cascade_hops=1))
             h2 = RiskModel(sc, replace(full.config, max_cascade_hops=2))
             arms[prior] = {
-                EXP_NO_DEP: cached_nodep[prior, dos],
+                EXP_NO_DEP: cached_nodep[prior, variant],
                 "Exp-H1": Planner(h1, actions).run(budgets),
                 "Exp-H2": Planner(h2, actions).run(budgets),
                 "Exp-H3": Planner(full, actions).run(budgets),
@@ -269,43 +285,53 @@ def _seed_controls_worker(job):
             faulty = evaluate_plans(seed, sc, actions, budgets, arms, FAULTS)
             depth_rows.append(project(faulty, pnames, design=HA_FAULTS))
 
-    # 3. Consistent-Vector CVSS v3.1 sensitivity across DESIGNS + HA redundancy calibration
-    cons_matched = []
-    cons_redcal = []
-    cons_spend = []
-    cached_cons_ind = {}
-    for design in DESIGNS:
+    # 3. Legacy-CVSS sensitivity control (legacy_cvss=True across shared designs, HA redundancy, & Isolated decomp)
+    leg_matched = []
+    leg_redcal = []
+    leg_spend = []
+    leg_decomp = []
+    cached_leg_ind = {}
+    for design in LEGACY_CTRL_DESIGNS:
         if design == HA_FAULTS:
             continue
-        sc = apply_consistent_cvss(orig_scenarios[design], seed)
+        sc = leg_scenarios[design]
         actions = actions_for(sc)
         budgets = budgets_for(actions, GRID)
         arms = {}
+        variant = "dos" if design.endswith("_dos") else "leaf" if design.endswith("_leaf") else "std"
         for prior in PRIORS:
-            dos = design == "shared_spof_dos"
-            if (prior, dos) not in cached_cons_ind:
-                cached_cons_ind[prior, dos] = {
+            if (prior, variant) not in cached_leg_ind:
+                m_ep = planning_model(sc, prior, NO_EXP)
+                cached_leg_ind[prior, variant] = {
                     EXP_NO_DEP: Planner(planning_model(sc, prior, EXP_NO_DEP), actions).run(budgets),
                     NO_DEP: Planner(planning_model(sc, prior, NO_DEP), actions).run(budgets),
+                    "Reachability-Seq": reachability_schedule(m_ep, actions, budgets, prior=prior),
+                    "AttackGraph-Only-Seq": Planner(m_ep, actions).run(budgets, mix=1., attack=True, beam=False),
                 }
-            plans = dict(cached_cons_ind[prior, dos])
-            plans[MAIN] = Planner(planning_model(sc, prior, MAIN), actions).run(budgets)
-            plans[EXP] = Planner(planning_model(sc, prior, EXP), actions).run(budgets)
+            noexp = planning_model(sc, prior, NO_EXP)
+            full = planning_model(sc, prior, MAIN)
+            nodep = planning_model(sc, prior, EXP_NO_DEP)
+            plans = dict(cached_leg_ind[prior, variant])
+            plans[NO_EXP] = Planner(noexp, actions).run(budgets)
+            plans[MAIN] = Planner(full, actions).run(budgets)
+            if design == "isolated" and prior == EPSS:
+                leg_decomp.append(dict(design=design, prior=prior, seed=seed,
+                    decomposition=list(failover_decomposition(noexp, full, nodep, plans))))
             if design == HA:
                 plans.update(redundancy_control(sc, prior, actions, budgets))
-                cons_spend.append(dict(seed=seed, prior=prior, **replica_spending(sc, plans, budgets)))
+                leg_spend.append(dict(seed=seed, prior=prior, **replica_spending(sc, plans, budgets)))
             arms[prior] = plans
         nominal = evaluate_plans(seed, sc, actions, budgets, arms)
-        pnames = (MAIN, EXP, NO_DEP, EXP_NO_DEP)
-        cons_matched.append(project(nominal, pnames, design=design))
+        pnames = (MAIN, NO_EXP, EXP_NO_DEP, NO_DEP)
+        leg_matched.append(project(nominal, pnames, design=design))
         if design == HA:
             faulty = evaluate_plans(seed, sc, actions, budgets, arms, FAULTS)
-            cons_matched.append(project(faulty, pnames, design=HA_FAULTS))
+            leg_matched.append(project(faulty, pnames, design=HA_FAULTS))
             rnames = tuple(dict.fromkeys(p for pair_t in REDUNDANCY_PAIRS.values() for p in pair_t))
-            cons_redcal.append(project(nominal, rnames, design=HA))
-            cons_redcal.append(project(faulty, rnames, design=HA_FAULTS))
+            leg_redcal.append(project(nominal, rnames, design=HA))
+            leg_redcal.append(project(faulty, rnames, design=HA_FAULTS))
 
-    # 4. Alternate 3-replica / relocated-provider service layout (alt_layout)
+    # 4. Alternate 3-replica / relocated-provider service layout on default consistent-CVSS base
     alt_rows = []
     alt_redcal = []
     alt_spend = []
@@ -313,7 +339,7 @@ def _seed_controls_worker(job):
     for arch in ALT_DESIGNS:
         if arch == "alt_ha_3rep_faults":
             continue
-        sc = build_alt_layout(base_orig, seed, arch)
+        sc = build_alt_layout(base_cons, seed, arch)
         actions = actions_for(sc)
         budgets = budgets_for(actions, GRID)
         arms = {}
@@ -324,9 +350,9 @@ def _seed_controls_worker(job):
                     NO_DEP: Planner(planning_model(sc, prior, NO_DEP), actions).run(budgets),
                 }
             plans = dict(cached_alt_ind[prior])
-            full = planning_model(sc, prior, EXP)
-            plans[MAIN] = Planner(planning_model(sc, prior, MAIN), actions).run(budgets)
-            plans[EXP] = Planner(full, actions).run(budgets)
+            full = planning_model(sc, prior, MAIN)
+            plans[NO_EXP] = Planner(planning_model(sc, prior, NO_EXP), actions).run(budgets)
+            plans[MAIN] = Planner(full, actions).run(budgets)
             if arch == "alt_two_brokers":
                 plans["Exp-H1"] = Planner(RiskModel(sc, replace(full.config, max_cascade_hops=1)), actions).run(budgets)
                 plans["Exp-H2"] = Planner(RiskModel(sc, replace(full.config, max_cascade_hops=2)), actions).run(budgets)
@@ -346,13 +372,16 @@ def _seed_controls_worker(job):
 
     return dict(
         seed=seed,
-        ha_records=len(ha_orig.vulnerabilities),
+        ha_records=len(ha_leg.vulnerabilities),
+        cons_mismatches=cons_mismatches,
         ha_mismatches=mismatch_count,
         ha_vectors=sorted(distinct_vecs),
+        legacy_vectors=sorted(legacy_distinct_vecs),
         depth_rows=depth_rows,
-        cons_matched=cons_matched,
-        cons_redcal=cons_redcal,
-        cons_spend=cons_spend,
+        leg_matched=leg_matched,
+        leg_redcal=leg_redcal,
+        leg_spend=leg_spend,
+        leg_decomp=leg_decomp,
         alt_rows=alt_rows,
         alt_redcal=alt_redcal,
         alt_spend=alt_spend,
@@ -395,17 +424,17 @@ def evaluate_boutique():
         budgets = budgets_for(actions, GRID)
         arms = {}
         for prior in PRIORS:
-            full = planning_model(sc, prior, EXP)
+            full = planning_model(sc, prior, MAIN)
             nodep = planning_model(sc, prior, EXP_NO_DEP)
-            seq = planning_model(sc, prior, MAIN)
+            seq = planning_model(sc, prior, NO_EXP)
             h1 = RiskModel(sc, replace(full.config, max_cascade_hops=1))
             h2 = RiskModel(sc, replace(full.config, max_cascade_hops=2))
             arms[prior] = {
-                EXP: Planner(full, actions).run(budgets),
+                MAIN: Planner(full, actions).run(budgets),
                 EXP_NO_DEP: Planner(nodep, actions).run(budgets),
                 "Exp-H1": Planner(h1, actions).run(budgets),
                 "Exp-H2": Planner(h2, actions).run(budgets),
-                MAIN: Planner(seq, actions).run(budgets),
+                NO_EXP: Planner(seq, actions).run(budgets),
                 NO_DEP: Planner(planning_model(sc, prior, NO_DEP), actions).run(budgets),
             }
         schedules = {(prior, p): plan for prior, arm in arms.items() for p, plan in arm.items()}
@@ -598,29 +627,34 @@ def main():
         if max_arch_diff > 1e-12:
             raise ArithmeticError(f"Exp-H3 / Exp-No-Dep mismatch vs archive: {max_arch_diff}")
 
-    # Consistent-CVSS summaries
-    cons_by_d = _group_rows(seed_outputs, "cons_matched", DESIGNS)
-    cons_red_by_d = _group_rows(seed_outputs, "cons_redcal", (HA, HA_FAULTS))
-    cons_matched_summary = []
+    # Legacy-CVSS sensitivity summaries (when legacy_cvss=True draws were used)
+    leg_by_d = _group_rows(seed_outputs, "leg_matched", LEGACY_CTRL_DESIGNS)
+    leg_red_by_d = _group_rows(seed_outputs, "leg_redcal", (HA, HA_FAULTS))
+    leg_matched_summary = []
+    leg_decomp_summary = []
     for sp, seeds in SPLITS.items():
         s_set = set(seeds)
-        for d in DESIGNS:
-            group = [r for r in cons_by_d[d] if r["seed"] in s_set]
+        for d in LEGACY_CTRL_DESIGNS:
+            group = [r for r in leg_by_d[d] if r["seed"] in s_set]
             for prior in PRIORS:
                 prows = _project_prior_rows(group, prior)
                 for metric in MODELS:
-                    tab = summarize(prows, metric, (MAIN, EXP, NO_DEP, EXP_NO_DEP), inference=False)
-                    con = contrasts(prows, metric, {"dep_under_exp": (EXP, EXP_NO_DEP), "dep_under_seq": (MAIN, NO_DEP)}, apply_holm=True)
+                    tab = summarize(prows, metric, (MAIN, NO_EXP, EXP_NO_DEP, NO_DEP), inference=False)
+                    con = contrasts(prows, metric, {"dep_under_exp": (MAIN, EXP_NO_DEP),
+                                                    "dep_under_seq": (NO_EXP, NO_DEP),
+                                                    "exp_under_dep": (MAIN, NO_EXP)}, apply_holm=True)
                     for b_lbl, pt in tab["points"].items():
                         if b_lbl in con:
                             for ep in ENDPOINTS:
                                 if pt.get(ep) and con[b_lbl].get(ep):
                                     pt[ep]["contrasts"] = con[b_lbl][ep]
-                    cons_matched_summary.append(dict(split=sp, prior=prior, design=d, model=metric, **tab))
-    cons_redcal, cons_inter = _summarize_redundancy_family(
-        cons_red_by_d, (HA, HA_FAULTS), SPLITS, REDUNDANCY_PAIRS
+                    leg_matched_summary.append(dict(split=sp, prior=prior, design=d, model=metric, **tab))
+        dec_group = [r for s in seed_outputs if s["seed"] in s_set for r in s["leg_decomp"]]
+        leg_decomp_summary.extend(dict(split=sp, **r) for r in summarize_decomposition(dec_group))
+    leg_redcal, leg_inter = _summarize_redundancy_family(
+        leg_red_by_d, (HA, HA_FAULTS), SPLITS, REDUNDANCY_PAIRS
     )
-    cons_spend = _redundancy_spending_summary(seed_outputs, "cons_spend")
+    leg_spend = _redundancy_spending_summary(seed_outputs, "leg_spend")
 
     # Alternate layout summaries
     alt_by_d = _group_rows(seed_outputs, "alt_rows", ALT_DESIGNS)
@@ -632,9 +666,9 @@ def main():
             group = [r for r in alt_by_d[d] if r["seed"] in s_set]
             for prior in PRIORS:
                 prows = _project_prior_rows(group, prior)
-                pairs = {"dep_under_exp": (EXP, EXP_NO_DEP), "dep_under_seq": (MAIN, NO_DEP)}
+                pairs = {"dep_under_exp": (MAIN, EXP_NO_DEP), "dep_under_seq": (NO_EXP, NO_DEP)}
                 if d == "alt_two_brokers":
-                    pairs.update({"h3_vs_h1": (EXP, "Exp-H1"), "h3_vs_h2": (EXP, "Exp-H2")})
+                    pairs.update({"h3_vs_h1": (MAIN, "Exp-H1"), "h3_vs_h2": (MAIN, "Exp-H2")})
                 for metric in MODELS:
                     pnames = tuple(prows[0]["curves"][metric])
                     tab = summarize(prows, metric, pnames, inference=False)
@@ -679,35 +713,40 @@ def main():
                     if ref is not None:
                         for ep in ENDPOINTS:
                             max_m1_diff = max(max_m1_diff, float(np.max(
-                                np.abs(np.asarray(row["trajectories"][EXP][ep]) - np.asarray(ref["trajectories"][EXP][ep]))
+                                np.abs(np.asarray(row["trajectories"][EXP][ep]) - np.asarray(ref["trajectories"][MAIN][ep]))
                             )))
     if max_m1_diff > 1e-12:
-        raise ArithmeticError(f"M1 VulRG-Exp mismatch vs v5_c1_c3: {max_m1_diff}")
+        raise ArithmeticError(f"M1 VulRG mismatch vs v5_c1_c3: {max_m1_diff}")
 
     boutique = evaluate_boutique()
     pair_perturbation = evaluate_pair_perturbation(list(SPLITS["primary"]))
 
     payload = dict(
         extension_version="5.4-ext",
-        baseline_vector_audit=dict(
+        legacy_vector_audit=dict(
             seeds=len(seed_outputs),
             records_per_seed=seed_outputs[0]["ha_records"],
             total_records=sum(r["ha_records"] for r in seed_outputs),
             mismatches=sum(r["ha_mismatches"] for r in seed_outputs),
             mismatch_rate=sum(r["ha_mismatches"] for r in seed_outputs) / sum(r["ha_records"] for r in seed_outputs),
-            distinct_vectors=len({v for r in seed_outputs for v in r["ha_vectors"]}),
+            distinct_vectors=len({v for r in seed_outputs for v in r["legacy_vectors"]}),
         ),
         consistent_cvss_audit=dict(
-            mismatches=0,
+            seeds=len(seed_outputs),
+            records_per_seed=seed_outputs[0]["ha_records"],
+            total_records=sum(r["ha_records"] for r in seed_outputs),
+            mismatches=sum(r["cons_mismatches"] for r in seed_outputs),
+            distinct_vectors=len({v for r in seed_outputs for v in r["ha_vectors"]}),
             special_vectors=CONSISTENT_SPECIAL_VECTORS,
         ),
         verification=dict(max_arch_diff=max_arch_diff, max_m1_diff=max_m1_diff),
         exp_depth=depth_summary,
-        consistent_cvss=dict(
-            matched=cons_matched_summary,
-            redundancy_calibration=cons_redcal,
-            redundancy_budget_interaction=cons_inter,
-            redundancy_spending=cons_spend,
+        legacy_cvss=dict(
+            matched=leg_matched_summary,
+            redundancy_calibration=leg_redcal,
+            redundancy_budget_interaction=leg_inter,
+            redundancy_spending=leg_spend,
+            decomposition=leg_decomp_summary,
         ),
         alt_layout=dict(
             matched=alt_summary,

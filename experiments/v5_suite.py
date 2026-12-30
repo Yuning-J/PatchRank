@@ -4,7 +4,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from copy import copy
 from dataclasses import asdict, replace
 from functools import lru_cache
-from itertools import combinations
+from itertools import combinations, islice
 import json
 import math
 import multiprocessing as mp
@@ -30,7 +30,7 @@ from experiments.v5_outcomes import (RealizedOutcomeSimulator, cohorts, packed_m
                                       stress_inventory, with_isolates)
 from experiments.v5_planner import Planner, ordered, reachability_schedule
 from experiments.v5_statistics import TRAP
-from experiments.v5_config import MAIN_CONFIG, PROTOCOL
+from experiments.v5_config import ENTERPRISE, MAIN_CONFIG, PROTOCOL
 from vulrg import IncrementalEvaluator, RiskModel, actions_for, exact_oracle_portfolios, load_named_scenario
 from vulrg.optimizer import _cost, _patches
 from vulrg.scenario import scenario_from_dict
@@ -515,8 +515,29 @@ def boutique_trace():
     return output
 
 
+def switch_controls(job):
+    _, seed = job
+    from experiments.v5_arch_noise import evaluate, outcomes
+    rows = []
+    for variant, untied in (("planted", False), ("untied", True)):
+        sc = scenario_from_dict(generate(120, seed, untied_relays=untied))
+        actions = actions_for(sc, "instance")
+        budgets = budgets_for(actions, GRID)
+        for prior in ("Pure-EPSS", "Pure-CVSS"):
+            model = RiskModel(sc, replace(CONFIG, prior=prior))
+            planner = Planner(model, actions)
+            st = static(planner, actions, budgets)
+            full = planner.run(budgets)
+            plans = factorial(planner, budgets, st, full)
+            metrics = islice(outcomes(sc, seed), 2)
+            row = evaluate(seed, actions, budgets, plans, metrics,
+                           variant=variant, prior=prior, inventory=ENTERPRISE, mode="instance")
+            rows.append(row)
+    return rows
+
+
 def combined():
-    from experiments.v5_statistics import aggregate, diagnostics, floor_results, summarize_diagnostic
+    from experiments.v5_statistics import aggregate, diagnostics, floor_results, summarize, summarize_diagnostic
     legacy = [r for j in jobs() if j[2] for r in json.loads(checkpoint(j).read_text())]
     rows = [r for j in jobs() if not j[2] for r in json.loads(checkpoint(j).read_text())]
     enterprise = [r for r in rows if "diagnostics" in r]
@@ -563,7 +584,19 @@ def combined():
                                for x, y in zip(left, right)]
                 cap_comparison.append(dict(inventory=name, mode=mode, guard=guard, cells=len(differences),
                                            changed=sum(x > 0 for x in differences), max_abs=max(differences)))
+    sw_rows = [r for seed in SEEDS for r in json.loads(checkpoint(("SwitchCtrl", seed)).read_text())]
+    extended_switches = []
+    for variant in ("planted", "untied"):
+        for prior in ("Pure-EPSS", "Pure-CVSS"):
+            group = [r for r in sw_rows if r["variant"] == variant and r["prior"] == prior]
+            for metric in ("M3", "M2_cvss"):
+                extended_switches.append(
+                    dict(variant=variant, prior=prior, inventory=ENTERPRISE, mode="instance", model=metric,
+                         **summarize(group, metric, [x["name"] for x in PROTOCOL["planner_factorial_R3"]],
+                                     factorial=True, inference=True))
+                )
     factors.update(switches=PROTOCOL["planner_factorial_R3"], cap_comparison=cap_comparison,
+                   extended_switches=extended_switches,
                    effects="Average marginal residual changes, interaction is the difference of differences")
     align.update(boutique=boutique_trace(), portfolio_count=DIAG["R5_fixed_cost_random_portfolios"],
                  sampling="Uniform conditional on exact cost, so partial rank equals ordinary rank",
@@ -594,14 +627,20 @@ def consolidate():
     write_payload("rq4_noise_breach", v5_arch_noise.summarize_stress())
 
 
-def finish():
+def finish(*, skip_scaling=False):
     from experiments.v5_report import decision_report
 
     def read(name):
         return json.loads((OUTPUT / f"v5_{name}.json").read_text())
 
-    scaling = v5_scaling.summary()
-    write_payload("r6_scaling", scaling)
+    if skip_scaling and not (OUTPUT / "v5_r6_scaling.json").exists():
+        print("Deferred r6_scaling and decision report (--skip-scaling)")
+        return
+    if skip_scaling:
+        scaling = read("r6_scaling")
+    else:
+        scaling = v5_scaling.summary()
+        write_payload("r6_scaling", scaling)
     report = decision_report(read("r1_r2_baselines"), read("r3_factorial"), read("r5_alignment"),
                              scaling, read("r9_pareto_invariance"), read("walkthrough"),
                              read("rq3_architecture"), read("rq4_noise_breach"))
@@ -613,16 +652,19 @@ def main():
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--timing-workers", type=int, choices=[1], default=1)
     parser.add_argument("--resume", action="store_true", help="Reuse completed samples from this same audit")
+    parser.add_argument("--skip-scaling", action="store_true", help="Defer single-worker timing to idle v5_scaling.py run")
     args = parser.parse_args()
     started = perf_counter()
     process(jobs(), audit, args.workers, args.resume)
     process(mixed_jobs(), mixed, args.workers, args.resume)
     process([("R9", seed) for seed in SEEDS], sensitivity, args.workers, args.resume)
+    process([("SwitchCtrl", seed) for seed in SEEDS], switch_controls, args.workers, args.resume)
     from experiments import v5_arch_noise
     v5_arch_noise.run(args.workers, args.resume)
     consolidate()
-    v5_scaling.run(args.timing_workers, args.resume)
-    finish()
+    if not args.skip_scaling:
+        v5_scaling.run(args.timing_workers, args.resume)
+    finish(skip_scaling=args.skip_scaling)
     print(f"Elapsed seconds for this invocation {perf_counter()-started:.2f}")
 
 

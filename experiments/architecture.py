@@ -80,22 +80,49 @@ def _dos_inventory(base):
         if (original is None or original.component != component or original.cve != "SYN-provider-RCE"
                 or new_id in findings):
             raise ValueError(f"Unexpected provider inventory on {component}")
-        findings[new_id] = replace(original, id=new_id, cve="SYN-provider-DoS-C", foothold=False,
-                                   cvss=7.5, impact=3.6,
-                                   cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H")
+        consistent = original.cvss_vector == "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        findings[new_id] = replace(
+            original,
+            id=new_id,
+            cve="SYN-provider-DoS-C",
+            foothold=False,
+            cvss=5.9 if consistent else 7.5,
+            impact=3.6,
+            cvss_vector=("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H" if consistent
+                         else "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"),
+        )
     return replace(base, vulnerabilities=findings)
 
 
+def _leaf_inventory(base):
+    """Construct the only inventory permitted for non-transit leaf-provider controls."""
+    providers = {"a0006", "a0016", "a0026", "a0036"}
+    links = {}
+    for edge in base.links:
+        if edge.source in providers:
+            if edge.target.endswith("3"):
+                continue
+            if edge.target.endswith("7"):
+                edge = replace(edge, source=edge.source[:-1] + "5")
+        links[edge.source, edge.target] = edge
+    return replace(base, links=tuple(links[key] for key in sorted(links)))
+
+
 def _validate_inventory(base, scenario, architecture, fanout):
-    expected = _dos_inventory(base) if architecture == "shared_spof_dos" else base
+    expected = (_dos_inventory(base) if architecture.endswith("_dos")
+                else _leaf_inventory(base) if architecture.endswith("_leaf")
+                else base)
     if replace(scenario, dependencies=base.dependencies) != expected:
         raise ValueError(f"Inventory or links changed for {architecture}, fan-out {fanout}")
 
 
-def _matched_scenario(base, seed, architecture, fanout):
+def _matched_scenario(base, seed, architecture, fanout, *, legacy_cvss=False, untied_relays=False):
     if not fanout:
         return base
-    scenario = scenario_from_dict(generate(120, seed, architecture=architecture, shared_fanout=fanout))
+    scenario = scenario_from_dict(
+        generate(120, seed, architecture=architecture, shared_fanout=fanout,
+                 legacy_cvss=legacy_cvss, untied_relays=untied_relays)
+    )
     _validate_inventory(base, scenario, architecture, fanout)
     # Keep the same intra-pod draws before sampling any added dependencies.
     common = set(base.dependencies)
@@ -143,7 +170,7 @@ def evaluate(seed, mode, prior, trials, draws):
              ("shared_spof_dos", 8)]
     cases.extend(("shared_spof", f) for f in FANOUTS if f)
     for architecture, fanout in cases:
-        dos_only = architecture == "shared_spof_dos"
+        special = architecture.endswith(("_dos", "_leaf"))
         scenario = _matched_scenario(base, seed, architecture, fanout)
         actions = actions_for(scenario, mode)
         budgets = budgets_for(actions)
@@ -155,7 +182,7 @@ def evaluate(seed, mode, prior, trials, draws):
                 continue
             setting = SETTINGS[policy]
             independent = setting is None or (setting.no_dependency and setting.uniform_centrality)
-            if independent and not dos_only and policy in plans:
+            if independent and not special and policy in plans:
                 portfolios = plans[policy]
             else:
                 model_prior = "Pure-EPSS" if policy == TOPOLOGY else prior
@@ -169,7 +196,7 @@ def evaluate(seed, mode, prior, trials, draws):
                 else:
                     planner = TOPOLOGY if policy == TOPOLOGY else "VulRG-Seq"
                     portfolios = _portfolios(planner, fitted, actions, budgets)
-                if independent and not dos_only:
+                if independent and not special:
                     plans[policy] = portfolios
             curve = _curve(simulator, portfolios, bootstrap)
             curves[architecture, fanout, policy] = {k: curve[k] for k in ("aurc", "aurc_draws")}

@@ -13,4 +13,3 @@ results/.*
 build/
 dist/
 *.egg-info/
-results/

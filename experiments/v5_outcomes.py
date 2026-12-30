@@ -137,8 +137,8 @@ def _legacy_inventory(seed, year, slice_name="M1_snapshot"):
     return scenario_from_dict(raw), outcomes
 
 
-def stress_inventory(seed, three_way=False):
-    raw = generate(120, seed)
+def stress_inventory(seed, three_way=False, *, legacy_cvss=False):
+    raw = generate(120, seed, legacy_cvss=legacy_cvss)
     raw["id"] = f"Stress-120-{seed}"
     rng = Random(seed + 2345)
     raw["vulnerabilities"] = [v for v in raw["vulnerabilities"] if int(v["asset"][1:]) % 10 > 2]
@@ -149,7 +149,8 @@ def stress_inventory(seed, three_way=False):
         c["downtime_hours"] = c["cost"] / 4
         v = dict(id=c["id"] + ":parallel", asset=c["asset"], component=c["id"],
                  cve="SYN-parallel-" + c["id"].split(".")[1], av="N", cvss=9.8,
-                 exploitability=3.9, impact=5.9, epss=.68, kev=False, active_exploitation=False,
+                 exploitability=3.9 if legacy_cvss else 3.89, impact=5.9 if legacy_cvss else 5.87,
+                 epss=.68, kev=False, active_exploitation=False,
                  exploit_exists=True, scope_changed=False, propagating_malware=False,
                  signal_date=raw["snapshot_date"], provenance="Parallel exposure sensitivity")
         raw["vulnerabilities"].append(_annotate(v))

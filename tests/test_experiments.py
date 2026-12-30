@@ -123,12 +123,15 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(len(contrasts["instances"]), 11)
 
     def test_zero_footholds_preserve_frozen_trials(self):
+        legacy = scenario_from_dict(generate(10, 772, legacy_cvss=True))
+        self.assertEqual(hashlib.sha256(Simulator(legacy, 31, 513).outcome(()).tobytes()).hexdigest(),
+                         "eba02de323b3a85df12aa66a99753c47f675d23a8280977fdbe20e59ba3a96a5")
         scenario = scenario_from_dict(generate(10, 772))
         default = Simulator(scenario, 31, 513)
         zero = Simulator(scenario, 31, 513, internal_foothold_prob=0.)
         self.assertIsNone(zero.initial_footholds)
         self.assertEqual(hashlib.sha256(default.outcome(()).tobytes()).hexdigest(),
-                         "eba02de323b3a85df12aa66a99753c47f675d23a8280977fdbe20e59ba3a96a5")
+                         "005fc2ecfae9966e6b15b97bf6ba5ed0037f047495f298ca8063bb6e34193359")
         for patches in ((), tuple(scenario.vulnerabilities)[::2], tuple(scenario.vulnerabilities)):
             np.testing.assert_array_equal(default.outcome(patches), zero.outcome(patches))
         with self.assertRaises(ValueError):
@@ -178,9 +181,11 @@ class ExperimentTests(unittest.TestCase):
         np.testing.assert_array_equal(baseline[0], dep.outcome(())[0])
 
     def test_dense_mesh_preserves_inventory(self):
+        self.assertEqual(hashlib.sha256(json.dumps(generate(10, 772, legacy_cvss=True), sort_keys=True).encode()).hexdigest(),
+                         "541a9dafb260b859a094d23a98da7571acb0caf88e9747d91d02032a4fec9bfa")
         frozen = json.dumps(generate(10, 772), sort_keys=True).encode()
         self.assertEqual(hashlib.sha256(frozen).hexdigest(),
-                         "541a9dafb260b859a094d23a98da7571acb0caf88e9747d91d02032a4fec9bfa")
+                         "5eb7d7fbadca94ab48fe64ea0283f2356ad9f8752029fc5d65b4b5ce076e1fd2")
         for size in (10, 50, 120):
             raw = generate(size, 123)
             self.assertEqual(generate(size, 123, dense_mesh=False), raw)
@@ -540,9 +545,9 @@ class ControlledOutageTests(unittest.TestCase):
         for provider in providers:
             signals = [v for v in base["vulnerabilities"] if v["component"] == provider]
             self.assertEqual([(v["cve"], v["epss"], v["exploitability"], v["foothold"]) for v in signals],
-                             [("SYN-provider-DoS-A", .26, 3.9, False),
-                              ("SYN-provider-DoS-B", .22, 2.8, False),
-                              ("SYN-provider-RCE", .18, 2.2, True)])
+                             [("SYN-provider-DoS-A", .26, 3.89, False),
+                              ("SYN-provider-DoS-B", .22, 2.84, False),
+                              ("SYN-provider-RCE", .18, 2.22, True)])
             self.assertTrue(all("/C:N/I:N/A:H" in v["cvss_vector"] for v in signals[:2]))
         links = {(e["source"], e["target"]): e for e in base["network"]}
         for start in range(0, 120, 10):
@@ -557,7 +562,23 @@ class ControlledOutageTests(unittest.TestCase):
                 self.assertEqual(link["source"][:4], link["target"][:4])
 
     def test_dos_inventory_allows_only_the_four_provider_substitutions(self):
+        import networkx as nx
+        from experiments.homer_mulval import HomerEvaluator
         base = scenario_from_dict(generate(120, 13100))
+        providers = {"a0006", "a0016", "a0026", "a0036"}
+        for arch in ("shared_spof_dos", "shared_transitive_dos", "shared_two_brokers_dos", "shared_redundant_dos"):
+            control = scenario_from_dict(generate(120, 13100, architecture=arch))
+            architecture._validate_inventory(base, control, arch, 8)
+            self.assertLessEqual(max(len(u.edges) for u in HomerEvaluator(control, strict_exact=True).routes.values()), 12)
+        for arch in ("shared_spof_leaf", "shared_transitive_leaf", "shared_two_brokers_leaf", "shared_redundant_leaf"):
+            leaf = scenario_from_dict(generate(120, 13100, architecture=arch))
+            architecture._validate_inventory(base, leaf, arch, 8)
+            self.assertFalse(any(e.source in providers for e in leaf.links))
+            self.assertTrue(nx.is_directed_acyclic_graph(nx.DiGraph((e.source, e.target) for e in leaf.links)))
+            self.assertLessEqual(max(len(u.edges) for u in HomerEvaluator(leaf, strict_exact=True).routes.values()), 12)
+            for p in range(4):
+                self.assertEqual(leaf.vulnerabilities[f"a{p * 10 + 6:04d}.service:SYN-provider-RCE"].foothold, True)
+                self.assertEqual(leaf.assets[f"a{p * 10 + 6:04d}"].biz_level, 2)
         control = scenario_from_dict(generate(120, 13100, architecture="shared_spof_dos"))
         def validate(scenario):
             architecture._validate_inventory(base, scenario, "shared_spof_dos", 8)
@@ -649,12 +670,18 @@ class ControlledOutageTests(unittest.TestCase):
 
 class ExternalValidityTests(unittest.TestCase):
     def test_frozen_simulator_stream(self):
+        legacy_s = scenario_from_dict(generate(120, 13100, architecture="shared_redundant", legacy_cvss=True))
+        legacy_sim = Simulator(legacy_s, 50231, 512)
+        legacy_arrays = (legacy_sim.vuln_draws, legacy_sim.disrupts, *legacy_sim.access,
+                         legacy_sim.background, legacy_sim.cascade, legacy_sim.outcome(frozenset()))
+        self.assertEqual(hashlib.sha256(b"".join(a.tobytes() for a in legacy_arrays)).hexdigest(),
+                         "ba3ea9dec69fcd9d53ce73e4cec8fff42df188b1a9abf8e2ce1117c067426a6f")
         scenario = scenario_from_dict(generate(120, 13100, architecture="shared_redundant"))
         sim = Simulator(scenario, 50231, 512)
         arrays = (sim.vuln_draws, sim.disrupts, *sim.access, sim.background, sim.cascade,
                   sim.outcome(frozenset()))
         digest = hashlib.sha256(b"".join(a.tobytes() for a in arrays)).hexdigest()
-        self.assertEqual(digest, "ba3ea9dec69fcd9d53ce73e4cec8fff42df188b1a9abf8e2ce1117c067426a6f")
+        self.assertEqual(digest, "c7530f271e8e046115fa8b3aed1752aece13f297d4acaf5d4065d014618618b6")
         for mode, decay in (("linear_epss", .92), ("kev_heavy", .80)):
             alt = Simulator(scenario, 50231, 512, susceptibility_mode=mode, hop_decay=decay)
             self.assertFalse(np.array_equal(sim.vuln_draws, alt.vuln_draws))

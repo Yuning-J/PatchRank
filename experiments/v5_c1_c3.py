@@ -1,5 +1,6 @@
 """Matched prior comparisons, exposure-conditioned patch planning and fixed-cost alignment."""
 import argparse
+from copy import copy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -16,10 +17,11 @@ from experiments.architecture import _matched_scenario
 from experiments.evaluation import budgets_for
 from experiments.homer_mulval import homer_hardening_schedules
 from experiments.v5_arch_noise import FAULTS, evaluate, outcomes
-from experiments.v5_config import DESIGNS, ENTERPRISE, HOMER, MAIN, REACH, SEQ, Data
+from experiments.v5_config import (DESIGNS, ENTERPRISE, EXP_NO_DEP, HOMER, MAIN, NO_DEP, NO_EXP,
+                                   REACH, SEQ, Data)
 from experiments.v5_outcomes import RealizedOutcomeSimulator, cohorts, packed_means, realized_inventory
-from experiments.v5_planner import Planner, reachability_schedule
-from experiments.v5_statistics import DRAWS, ENDPOINTS, GRID, LABELS, holm, summarize
+from experiments.v5_planner import Planner, ordered, reachability_schedule
+from experiments.v5_statistics import DRAWS, ENDPOINTS, GRID, LABELS, holm, paired, summarize, two_way_draws
 from experiments.v5_suite import (CONFIG, DIAG, M1, MODELS, OUTPUT, SEEDS, alignment, checkpoint,
                                   index_plans, mixed_jobs, process, realized_curves, write_payload)
 from vulrg import RiskModel, actions_for, load_named_scenario
@@ -27,30 +29,43 @@ from vulrg.optimizer import _cost, _patches
 from vulrg.scenario import can_gain_foothold, scenario_from_dict
 
 EPSS, CVSS = PRIORS = ("Pure-EPSS", "Pure-CVSS")
-EXP, FIXED, MIX75 = "VulRG-Exp", "VulRG-Exp-Pi0", "VulRG-0.75"
+EXP, FIXED, MIX75 = MAIN, "VulRG (pi=0)", "VulRG-0.75"
 ATTACK, GENERIC = SEQ[2], "Reachability-Seq"
-FACTORIAL = [MAIN, EXP, ATTACK, GENERIC, HOMER]
-ABLATION = [EXP, MAIN, MIX75, ATTACK, REACH, HOMER]
+FACTORIAL = [MAIN, EXP_NO_DEP, ATTACK, GENERIC, HOMER]
+ABLATION = [MAIN, NO_EXP, EXP_NO_DEP, NO_DEP, MIX75, ATTACK, REACH, HOMER]
 BOTH = M1["architectures"]
 HELD = range(SEEDS.stop, SEEDS.stop + len(SEEDS))
 RATES = (0., .25, .5, .75)
 CHECKS = {"10%": GRID.index(.1), "20%": GRID.index(.2)}
+SWEEP_CHECKS = {"5%": GRID.index(.05), "10%": GRID.index(.1), "20%": GRID.index(.2)}
 WINDOW = "M1_new_0.002"
 SAMPLES = 100
+SWITCH_FULL = ("Static", "Seq-Greedy", "Seq+Pair", "Seq+mWay")
+SWITCH_BEAM = ("Seq+Beam", "Seq+Pair+Beam", "Seq+mWay+Beam")
 
 
 def schedules(scenario, actions, budgets, prior, external=None):
     model = RiskModel(scenario, replace(CONFIG, prior=prior))
-    conditioned = RiskModel(scenario, replace(model.config, exposure_conditioned_local=True))
+    noexp = RiskModel(scenario, replace(model.config, exposure_conditioned_local=False))
+    nodep = RiskModel(scenario, replace(model.config, no_dependency=True))
     planner = Planner(model, actions)
-    exp = Planner(conditioned, actions)
-    plans = {MAIN: planner.run(budgets), EXP: exp.run(budgets),
-             ATTACK: planner.run(budgets, mix=1., attack=True, beam=False)}
+    plans = {
+        MAIN: planner.run(budgets),
+        NO_EXP: Planner(noexp, actions).run(budgets),
+        EXP_NO_DEP: external[EXP_NO_DEP] if external else Planner(nodep, actions).run(budgets),
+        ATTACK: planner.run(budgets, mix=1., attack=True, beam=False),
+    }
     if external is None:
-        external = {GENERIC: reachability_schedule(model, actions, budgets),
-                    HOMER: homer_hardening_schedules(scenario, actions, budgets, strict_exact=True,
-                                                     atomic_mode="epss" if prior == EPSS else "pure_cvss")}
-    return plans | external, model, conditioned, planner, exp
+        external = {
+            EXP_NO_DEP: plans[EXP_NO_DEP],
+            GENERIC: reachability_schedule(model, actions, budgets, prior=prior),
+            HOMER: homer_hardening_schedules(scenario, actions, budgets, strict_exact=True,
+                                             atomic_mode="epss" if prior == EPSS else "pure_cvss"),
+        }
+    else:
+        plans[GENERIC] = external[GENERIC]
+        plans[HOMER] = external[HOMER]
+    return plans | external, model, noexp, planner, nodep
 
 
 def kev_counts(plans, scenario, new, pool):
@@ -66,42 +81,110 @@ def kev_counts(plans, scenario, new, pool):
     return counts
 
 
+def _m1_switch_plans(model, planner, actions, budgets, full_plan):
+    idx20 = CHECKS["20%"]
+    b20 = budgets[: idx20 + 1]
+    arity = max((len(v) for v in model.edge_instances.values()), default=0)
+    order = sorted(actions, key=lambda a: (-planner.gain(0, planner.bits[a], planner.mix) / a.cost, a.id))
+    st_plan = ordered(order, budgets)
+    sg_plan = planner.run(budgets, pair=False, beam=False)
+    pair_cap = copy(planner)
+    pair_cap.cap = 2
+    if arity > 2:
+        sp_plan = pair_cap.run(budgets, pair=True, beam=False)
+        sm_plan = planner.run(budgets, pair=True, beam=False)
+        spb_20 = pair_cap.run(b20, pair=True, beam=True)
+    else:
+        sp_plan = sm_plan = planner.run(budgets, pair=True, beam=False)
+        spb_20 = full_plan[: idx20 + 1]
+    sb_20 = planner.run(b20, pair=False, beam=True)
+    pad = len(budgets) - len(b20)
+    return {
+        "switch/Static": st_plan,
+        "switch/Seq-Greedy": sg_plan,
+        "switch/Seq+Pair": sp_plan,
+        "switch/Seq+mWay": sm_plan,
+        "switch/Seq+Beam": list(sb_20) + [sb_20[-1]] * pad,
+        "switch/Seq+Pair+Beam": list(spb_20) + [spb_20[-1]] * pad,
+        "switch/Seq+mWay+Beam": full_plan,
+    }
+
+
 def mixed(job):
     _, seed, quarter, rep = job
     pool = cohorts()["quarters"][quarter]
+    idx20 = CHECKS["20%"]
     rows = []
     external = {}
+    cve_rows = None
     for design in BOTH:
-        scenario, new = realized_inventory(seed, quarter, placement_rep=rep, architecture=design)
+        sc_arch = "isolated" if design == "isolated" else design
+        scenario, new = realized_inventory(seed, quarter, placement_rep=rep, architecture=sc_arch)
         actions = actions_for(scenario)
         budgets = budgets_for(actions, GRID)
         plans = {}
         for prior in PRIORS:
-            arm, _, _, planner, _ = schedules(scenario, actions, budgets, prior, external.get(prior))
-            # The two designs differ only in dependencies, invisible to these two comparators.
-            external[prior] = {p: arm[p] for p in (GENERIC, HOMER)}
-            plans.update({(prior, p): schedule for p, schedule in arm.items()})
+            arm, model, _, planner, _ = schedules(scenario, actions, budgets, prior, external.get(prior))
+            external[prior] = {p: arm[p] for p in (EXP_NO_DEP, GENERIC, HOMER)}
+            for p, schedule in arm.items():
+                plans[prior, p] = schedule
+            for sk, sp in _m1_switch_plans(model, planner, actions, budgets, arm[MAIN]).items():
+                plans[prior, sk] = sp
             if prior == EPSS:
                 baseline = planner
+        if design == "isolated":
+            cve_meta = {}
+            cve_epss = {}
+            for v in scenario.vulnerabilities.values():
+                if not new[v.cve]:
+                    continue
+                cve_meta.setdefault(v.cve, (v.cvss, v.foothold, v.av))
+                cve_epss.setdefault(v.cve, []).append(v.epss)
+            p_counts = {}
+            for prior in PRIORS:
+                for pol in (MAIN, NO_EXP):
+                    patched = _patches(plans[prior, pol][idx20])
+                    counts = {}
+                    for k in patched:
+                        v = scenario.vulnerabilities[k]
+                        if new[v.cve]:
+                            counts[v.cve] = counts.get(v.cve, 0) + 1
+                    p_counts[f"{prior}/{pol}"] = counts
+            cve_rows = dict(meta=cve_meta, epss=cve_epss, patched=p_counts)
+
         row = dict(seed=seed, quarter=quarter, rep=rep, design=design, minimum=1, budgets=budgets,
                    curves={}, influence={}, alignment=[], diagnostics={}, positive=any(new.values()))
         for prior in PRIORS:
-            arm = {p: plans[prior, p] for p in FACTORIAL}
+            arm = {p: plans[prior, p] for p in (*FACTORIAL, NO_EXP)}
             row["diagnostics"][prior] = kev_counts(arm, scenario, new, pool)
         all_labels = {k: pool[k]["kev_all_365d"] for k in new}
+        # Deduplicate distinct patch trajectories before calling realized_curves.
+        uniq = {}
+        key_to_uid = {}
+        for k, p in plans.items():
+            sig = tuple(_patches(s) for s in p)
+            if sig not in uniq:
+                uniq[sig] = len(uniq)
+            key_to_uid[k] = uniq[sig]
+        uid_to_plan = {}
+        for k, uid in key_to_uid.items():
+            if uid not in uid_to_plan:
+                uid_to_plan[uid] = plans[k]
+        ordered_keys = list(plans)
         for metric, labels, rate in ((WINDOW, new, .002), ("M1_new_0.0", new, 0.),
                                      ("M1_all_0.002", all_labels, .002)):
             sim = RealizedOutcomeSimulator(scenario, labels, seed+50231, trials=M1["trials"], p_bg=rate)
-            values, effects = realized_curves(sim, plans, budgets)
-            # Preserve insertion order so the influence array and policy rows stay aligned.
-            row["curves"][metric] = {f"{prior}/{p}": v for (prior, p), v in values.items()}
-            row["influence"][metric] = effects
+            u_vals, u_eff = realized_curves(sim, uid_to_plan, budgets)
+            row["curves"][metric] = {f"{prior}/{p}": u_vals[key_to_uid[prior, p]] for prior, p in ordered_keys}
+            row["influence"][metric] = {
+                cve: [vec[key_to_uid[k]] for k in ordered_keys] for cve, vec in u_eff.items()
+            }
             if design == "isolated" and not rep and metric == WINDOW:
                 mean = packed_means(sim)
                 row["alignment"] = alignment(baseline, actions, budgets,
                     {metric: lambda sets: np.array(list(map(mean, sets)))}, seed, count=SAMPLES)
         rows.append(row)
-    return rows
+    return dict(cve_rows=cve_rows, rows=rows)
 
 
 def panel_jobs():
@@ -114,13 +197,13 @@ def ledger(model, plan):
             for field in ("direct", "indirect", "network")}
 
 
-def decomposition(model, conditioned, plans):
-    """Measure each instance portfolio against the same unconditioned index."""
+def decomposition(model, noexp, plans):
+    """Measure each instance portfolio against the unconditioned index (No-Exp) and own conditioned index."""
     result = []
     vs = model.scenario.vulnerabilities
-    exposure = conditioned.enet0
+    exposure = model.enet0
     median = float(np.median(list(exposure.values())))
-    for name in (MAIN, EXP, ATTACK, REACH):
+    for name in (MAIN, NO_EXP, EXP_NO_DEP, ATTACK, REACH):
         for label, i in CHECKS.items():
             plan = plans[name][i]
             costs = [a.cost for a in plan]
@@ -128,9 +211,9 @@ def decomposition(model, conditioned, plans):
             fh0 = sum(a.cost for a in plan if not can_gain_foothold(vs[a.id], model.config.foothold_mode))
             entry = dict(policy=name, budget=label, spent=sum(costs), exposure=values.tolist(),
                          le_asset_median=int(np.count_nonzero(values <= median)), fh0=fh0,
-                         baseline=ledger(model, plan))
-            if name == EXP:
-                entry["own"] = ledger(conditioned, plan)
+                         baseline=ledger(noexp, plan))
+            if name in (MAIN, EXP_NO_DEP):
+                entry["own"] = ledger(model, plan)
             result.append(entry)
     return result
 
@@ -152,12 +235,12 @@ def portfolio_summary(rows):
 
 def breach(scenario, seed, inventory, actions, budgets, plans):
     for pi in RATES:
-        arm = {FIXED: plans[EXP], MAIN: plans[MAIN], ATTACK: plans[ATTACK]}
+        arm = {FIXED: plans[MAIN], NO_EXP: plans[NO_EXP], ATTACK: plans[ATTACK]}
         if pi:
             config = replace(CONFIG, exposure_conditioned_local=True, assumed_breach_pi=pi)
-            arm[EXP] = Planner(RiskModel(scenario, config), actions).run(budgets)
+            arm[MAIN] = Planner(RiskModel(scenario, config), actions).run(budgets)
         else:
-            arm[EXP] = plans[EXP]
+            arm[MAIN] = plans[MAIN]
         yield evaluate(seed, actions, budgets, arm, [next(outcomes(scenario, seed, pi))],
                        inventory=inventory, pi=pi)
 
@@ -168,28 +251,41 @@ def enterprise(job):
     rows = []
     primary = seed in SEEDS
     designs = DESIGNS if primary else BOTH
+    nodep_cache = {}
     for design in designs:
-        if design == "shared_redundant_faults":
+        if design.endswith("_faults"):
             continue  # Same choices as the nominal design, evaluated below.
         scenario = _matched_scenario(base, seed, design, 0 if design == "isolated" else 8)
         actions = actions_for(scenario)
         budgets = budgets_for(actions, GRID)
-        plans, model, conditioned, planner, exp = schedules(scenario, actions, budgets, EPSS)
-        plans[REACH] = plans.pop(GENERIC)
+        variant = "dos" if design.endswith("_dos") else "leaf" if design.endswith("_leaf") else "std"
+        if variant not in nodep_cache:
+            m_epss = RiskModel(scenario, replace(CONFIG, prior=EPSS))
+            ext = {
+                EXP_NO_DEP: Planner(RiskModel(scenario, replace(CONFIG, prior=EPSS, no_dependency=True)), actions).run(budgets),
+                GENERIC: reachability_schedule(m_epss, actions, budgets, prior=EPSS),
+                HOMER: homer_hardening_schedules(scenario, actions, budgets, strict_exact=True, atomic_mode="epss"),
+            }
+            nodep_cache[variant] = ext
+        plans, model, noexp, planner, _ = schedules(scenario, actions, budgets, EPSS, nodep_cache[variant])
+        plans[NO_DEP] = Planner(RiskModel(scenario, replace(CONFIG, prior=EPSS, no_dependency=True,
+                                                            exposure_conditioned_local=False)), actions).run(budgets)
+        plans[REACH] = plans[GENERIC]
         plans[MIX75] = planner.run(budgets, mix=.75)
         extras = {}
         if primary and design in BOTH:
-            extras["decomposition"] = decomposition(model, conditioned, plans)
+            extras["decomposition"] = decomposition(model, noexp, plans)
             cvss = schedules(scenario, actions, budgets, CVSS)[0]
             plans.update({f"{CVSS}/{p}": arm for p, arm in cvss.items()})
             for mix in DIAG["R9_lambda_pareto_grid"]:
-                plans[f"lambda={mix}"] = plans[EXP] if mix == exp.mix else exp.run(budgets, mix=mix)
+                plans[f"lambda={mix}"] = plans[MAIN] if mix == planner.mix else planner.run(budgets, mix=mix)
             if design == "isolated":
                 extras["breach"] = list(breach(scenario, seed, ENTERPRISE, actions, budgets, plans))
-        for faults in ([None, FAULTS] if design == "shared_redundant" else [None]):
+        for faults in ([None, FAULTS] if design in ("shared_redundant", "shared_redundant_dos", "shared_redundant_leaf")
+                       else [None]):
             metrics = outcomes(scenario, seed, faults=faults)
             rows.append(evaluate(seed, actions, budgets, plans, [next(metrics), next(metrics)],
-                                 design="shared_redundant_faults" if faults else design, **extras))
+                                 design=design + "_faults" if faults else design, **extras))
     if primary:
         scenario = load_named_scenario("ES")
         actions = actions_for(scenario)
@@ -202,7 +298,7 @@ def enterprise(job):
 def sanity():
     result = {}
     for name in ("ES", "Boutique"):
-        model = RiskModel(load_named_scenario(name), replace(CONFIG, exposure_conditioned_local=True))
+        model = RiskModel(load_named_scenario(name), CONFIG)
         result[name] = {}
         for mode in ("instance", "bundle"):
             actions = actions_for(model.scenario, mode)
@@ -224,8 +320,7 @@ def sanity():
 def comparison(rows, metric, policies, *, factorial=False, **tags):
     table = summarize(rows, metric, policies, inference=True)
     table.update(tags, model=metric, reference=policies[0], bootstrap_draws=DRAWS, mode="instance")
-    comparators = policies[2:] if factorial else policies[1:]
-    # Match the protocol's separate family at each checkpoint, within prior and design.
+    comparators = policies[1:]
     checkpoints = CHECKS if factorial else LABELS
     for label in checkpoints:
         point = table["points"][label]
@@ -299,6 +394,143 @@ def rank_summary(rows, archived):
                                          for r in archived["alignment"] if r["model"] == WINDOW])
 
 
+def _m1_prior_switch_rows(panel):
+    from experiments.v5_statistics import paired as paired_stat, summary_values
+    planners = (*FACTORIAL, NO_EXP)
+    out = []
+    budgets_lbl = ("5%", "10%", "20%", "aurc_21pt")
+    for design in BOTH:
+        drows = [r for r in panel if r["design"] == design]
+        for metric in (WINDOW, "M1_new_0.0", "M1_all_0.002"):
+            for pol in planners:
+                pair_keys = [f"{CVSS}/{pol}", f"{EPSS}/{pol}"]
+                base, data = summary_values(drows, metric, pair_keys)
+                draws, n_cves = two_way_draws(drows, metric, pair_keys)
+                denom_sum = base.sum(axis=0)
+                ratios = np.divide(data.sum(axis=0), denom_sum, out=np.full(data.shape[1:], np.nan), where=denom_sum > 0)
+                denom = draws[:, 0, 0, :]
+                for b_idx, lbl in enumerate(budgets_lbl):
+                    for ep_idx, ep in enumerate(ENDPOINTS):
+                        valid = denom[:, ep_idx] > 1e-12
+                        est = float(ratios[0, b_idx, ep_idx] - ratios[1, b_idx, ep_idx])
+                        boot = ((draws[valid, 0, b_idx + 1, ep_idx] - draws[valid, 1, b_idx + 1, ep_idx]) / denom[valid, ep_idx]
+                                if np.any(valid) else None)
+                        stat = paired_stat(est, boot) if denom_sum[ep_idx] > 0 else dict(delta=None, ci95=None, p_raw=None)
+                        out.append(dict(
+                            design=design, metric=metric, planner=pol, budget=lbl, endpoint=ep,
+                            epss=float(ratios[1, b_idx, ep_idx]), cvss=float(ratios[0, b_idx, ep_idx]),
+                            cvss_minus_epss=est, ci95=stat["ci95"], p_raw=stat["p_raw"],
+                            positive_cve_clusters=n_cves,
+                        ))
+    return out
+
+
+def _m1_cve_breakdown_rows(ckpts, panel):
+    iso_rows = [r for r in panel if r["design"] == "isolated"]
+    pair_keys = [f"{CVSS}/{MAIN}", f"{EPSS}/{MAIN}", f"{CVSS}/{NO_EXP}", f"{EPSS}/{NO_EXP}"]
+    from experiments.v5_statistics import summary_values
+    idx20 = CHECKS["20%"]
+    base, data = summary_values(iso_rows, WINDOW, pair_keys)
+    denom_L = float(base[:, 1].sum())
+    full_main = float((data[:, 0, 2, 1].sum() - data[:, 1, 2, 1].sum()) / denom_L)
+    full_noexp = float((data[:, 2, 2, 1].sum() - data[:, 3, 2, 1].sum()) / denom_L)
+    # Sum LOO loss changes across all isolated rows per positive CVE
+    cve_base_loss = {}
+    cve_delta_main = {}
+    cve_delta_noexp = {}
+    for row in iso_rows:
+        order = list(row["curves"][WINDOW])
+        idxs = [order.index(k) for k in pair_keys]
+        for cve, eff in row["influence"][WINDOW].items():
+            # eff[k][0] is 0% (unpatched baseline L increment); eff[k][3] is 20% L increment
+            cve_base_loss[cve] = cve_base_loss.get(cve, 0.0) + eff[idxs[0]][0][1]
+            cve_delta_main[cve] = cve_delta_main.get(cve, 0.0) + (eff[idxs[0]][3][1] - eff[idxs[1]][3][1])
+            cve_delta_noexp[cve] = cve_delta_noexp.get(cve, 0.0) + (eff[idxs[2]][3][1] - eff[idxs[3]][3][1])
+    cve_meta = {}
+    cve_snaps = {}
+    cve_epss = {}
+    patched = {f"{pr}/{pl}": {} for pr in PRIORS for pl in (MAIN, NO_EXP)}
+    for ck in ckpts:
+        row0 = next(r for r in ck["rows"] if r["design"] == "isolated")
+        key_snap = (row0["seed"], row0["quarter"], row0["rep"])
+        info = ck["cve_rows"]
+        for c, m in info["meta"].items():
+            cve_meta.setdefault(c, m)
+        for c, el in info["epss"].items():
+            cve_epss.setdefault(c, []).extend(el)
+            cve_snaps.setdefault(c, set()).add(key_snap)
+        for pk, cdict in info["patched"].items():
+            for c, cnt in cdict.items():
+                patched[pk][c] = patched[pk].get(c, 0) + cnt
+    out = []
+    for cve in sorted(cve_meta):
+        cvss_v, fh_v, av_v = cve_meta[cve]
+        ev = cve_epss[cve]
+        d_main = float((data[:, 0, 2, 1].sum() - data[:, 1, 2, 1].sum() - cve_delta_main.get(cve, 0.0)) /
+                       (denom_L - cve_base_loss.get(cve, 0.0)))
+        d_noexp = float((data[:, 2, 2, 1].sum() - data[:, 3, 2, 1].sum() - cve_delta_noexp.get(cve, 0.0)) /
+                        (denom_L - cve_base_loss.get(cve, 0.0)))
+        out.append(dict(
+            cve=cve, snapshots=len(cve_snaps[cve]), instances=len(ev), cvss=cvss_v,
+            av=av_v, foothold=fh_v, epss_min=float(min(ev)), epss_max=float(max(ev)), epss_mean=float(np.mean(ev)),
+            patched_20_epss_main=patched[f"{EPSS}/{MAIN}"].get(cve, 0),
+            patched_20_cvss_main=patched[f"{CVSS}/{MAIN}"].get(cve, 0),
+            patched_20_epss_noexp=patched[f"{EPSS}/{NO_EXP}"].get(cve, 0),
+            patched_20_cvss_noexp=patched[f"{CVSS}/{NO_EXP}"].get(cve, 0),
+            unpatched_loss_share_pct=100.0 * cve_base_loss.get(cve, 0.0) / denom_L,
+            loo_cvss_minus_epss_20_L_main=d_main,
+            loo_cvss_minus_epss_20_L_noexp=d_noexp,
+            full_cvss_minus_epss_20_L_main=full_main,
+            full_cvss_minus_epss_20_L_noexp=full_noexp,
+        ))
+    return out
+
+
+def _m1_switches_rows(panel):
+    factors = list(SWITCH_FULL) + list(SWITCH_BEAM)
+    ordered_f = ["Static", "Seq-Greedy", "Seq+Beam", "Seq+Pair", "Seq+Pair+Beam", "Seq+mWay", "Seq+mWay+Beam"]
+    out = []
+    for design in BOTH:
+        drows = [r for r in panel if r["design"] == design]
+        for prior in PRIORS:
+            keys = [f"{prior}/switch/{f}" for f in ordered_f]
+            for metric in (WINDOW, "M1_all_0.002"):
+                sw_panel = [
+                    dict(seed=r["seed"], minimum=r["minimum"], budgets=r["budgets"],
+                         curves={metric: {f: r["curves"][metric][k] for f, k in zip(ordered_f, keys)}},
+                         influence={metric: {cve: [ef[list(r["curves"][metric]).index(k)] for k in keys]
+                                             for cve, ef in r["influence"][metric].items()}})
+                    for r in drows
+                ]
+                tab = summarize(sw_panel, metric, ordered_f, factorial=True, inference=True)
+                out.append(dict(design=design, prior=prior, model=metric, beam_scope="0-20% exact", **tab))
+    return out
+
+
+def _m1_exp_vs_nodep_36_rows(factorial_rows):
+    rows = []
+    for r in factorial_rows:
+        if r.get("inventory") != "Mixed M1":
+            continue
+        for b in ("10%", "20%", "aurc_21pt"):
+            for ep in ENDPOINTS:
+                st = r["points"][b][ep]["policies"][EXP_NO_DEP]
+                # factorial stores ref - comp = VulRG - Exp-No-Dep!
+                rows.append(dict(
+                    design=r["design"], prior=r["prior"], metric=r["model"], budget=b, endpoint=ep,
+                    vulrg_val=r["points"][b][ep]["policies"][MAIN]["ratio_of_means"],
+                    nodep_val=st["ratio_of_means"], delta=st["delta"], ci95=st["ci95"], p_raw=st["p_raw"],
+                    p_holm_endpoint=None, p_holm=None,
+                ))
+    for ep in ENDPOINTS:
+        fam = [x for x in rows if x["endpoint"] == ep]
+        holm(fam)
+        for x in fam:
+            x["p_holm_endpoint"] = x["p_holm"]
+    holm(rows)
+    return rows
+
+
 def summarize_enterprise(rows, payload):
     primary = [r for r in rows if r["seed"] in SEEDS]
     for split, seeds, designs in (("primary", SEEDS, DESIGNS), ("held_out", HELD, BOTH)):
@@ -311,7 +543,7 @@ def summarize_enterprise(rows, payload):
                 if split == "primary" and design in BOTH:
                     payload["factorial"].extend(factorial_summary(group, metric, prior) for prior in PRIORS)
                     names = [f"lambda={x}" for x in DIAG["R9_lambda_pareto_grid"]]
-                    payload["lambda_sweep"].append(dict(design=design, model=metric, prior=EPSS, policy=EXP,
+                    payload["lambda_sweep"].append(dict(design=design, model=metric, prior=EPSS, policy=MAIN,
                                                         **summarize(group, metric, names)))
             if split == "primary" and design in BOTH:
                 payload["decomposition"].extend(portfolio_summary(group))
@@ -321,7 +553,7 @@ def summarize_enterprise(rows, payload):
                      if r["inventory"] == inventory and r["pi"] == pi]
             if [r["seed"] for r in cases] != list(SEEDS):
                 raise ValueError((inventory, pi, "Incomplete breach panel"))
-            payload["breach"].append(comparison(cases, "M3", [EXP, FIXED, MAIN, ATTACK],
+            payload["breach"].append(comparison(cases, "M3", [MAIN, FIXED, NO_EXP, ATTACK],
                                                 inventory=inventory, prior=EPSS, pi=pi))
 
 
@@ -335,13 +567,15 @@ def assemble(data):
                   m3_trials=MODELS["M3_sim_ref"]["trials"], m2_atomic_mode="cvss_expl", faults=FAULTS,
                   inference=dict(draws=DRAWS, statistic="Residual ratio of means, reference minus comparator",
                       cluster="Paired seeds, adding centered global positive-CVE jackknife weights for M1",
-                      factorial="Holm per prior, design, model and primary budget, three comparators x two endpoints",
-                      ablation="Holm per design, split, model and checkpoint, five comparators x two endpoints",
+                      factorial="Holm per prior, design, model and primary budget, four comparators x two endpoints",
+                      ablation="Holm per design, split, model and checkpoint, seven comparators x two endpoints",
                       breach="Holm per inventory, pi and checkpoint, three comparators x two endpoints"),
                   decomposition_rule="Mean within-seed gain shares, cost-pooled instance exposure and fractions",
                   factorial=[], kev_diagnostics=[], decomposition=[], primary=[], held_out=[],
-                  lambda_sweep=[], breach=[], sanity=sanity())
-    panel = [row for job in panel_jobs() for row in json.loads(checkpoint(job).read_text())]
+                  lambda_sweep=[], breach=[], m1_prior_switch=[], m1_cve_breakdown=[],
+                  m1_switches=[], m1_exp_vs_nodep_36=[], sanity=sanity())
+    ckpts = [json.loads(checkpoint(job).read_text()) for job in panel_jobs()]
+    panel = [row for ck in ckpts for row in ck["rows"]]
     for design in BOTH:
         group = [r for r in panel if r["design"] == design]
         if [(r["seed"], r["quarter"], r["rep"]) for r in group] != [j[1:] for j in panel_jobs()]:
@@ -350,6 +584,10 @@ def assemble(data):
             result["kev_diagnostics"].extend(diagnostics(group, prior))
             for metric in (WINDOW, "M1_new_0.0", "M1_all_0.002"):
                 result["factorial"].append(factorial_summary(group, metric, prior))
+    result["m1_prior_switch"] = _m1_prior_switch_rows(panel)
+    result["m1_cve_breakdown"] = _m1_cve_breakdown_rows(ckpts, panel)
+    result["m1_switches"] = _m1_switches_rows(panel)
+    result["m1_exp_vs_nodep_36"] = _m1_exp_vs_nodep_36_rows(result["factorial"])
     result["alignment"] = rank_summary(panel, data.align)
     rows = [row for seed in (*SEEDS, *HELD)
             for row in json.loads(checkpoint(("C13Enterprise", seed)).read_text())]
@@ -397,18 +635,23 @@ def verify(payload, data):
                     for key in fields:
                         check(source, (*tags, label, e, p, key), a[key], b[key])
 
-    for row in payload["factorial"] + payload["primary"]:
+    for row in payload["factorial"]:
         if row["prior"] != EPSS:
             continue
         design, metric = row["design"], row["model"]
-        policies = [MAIN, ATTACK, GENERIC, HOMER] if row["reference"] == MAIN else ABLATION[1:]
+        policies = [MAIN, ATTACK, GENERIC, HOMER]
         if metric.startswith("M1"):
             inventory = "Realized-120" if design == "isolated" else "Realized-120 (1-Broker)"
             compare(row, data.baseline(inventory, metric), "r1_r2_baselines", policies)
         else:
             compare(row, data.design(design, model=metric), "rq3_architecture", policies)
             if design == "isolated":
-                compare(row, data.baseline(model=metric), "r1_r2_baselines", [p for p in policies if p != MIX75])
+                compare(row, data.baseline(model=metric), "r1_r2_baselines", policies)
+    for row in payload["primary"]:
+        design, metric = row["design"], row["model"]
+        compare(row, data.design(design, model=metric), "rq3_architecture", ABLATION)
+        if design == "isolated":
+            compare(row, data.baseline(model=metric), "r1_r2_baselines", [MAIN, ATTACK, REACH, HOMER])
     for row in payload["breach"]:
         if row["inventory"] == ENTERPRISE and row["pi"] == 0:
             row = dict(row, design="isolated")
