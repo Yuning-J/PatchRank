@@ -17,6 +17,7 @@ from time import perf_counter
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import networkx as nx
 import numpy as np
 
 from data.scenarios.synthetic_generator import generate
@@ -40,7 +41,7 @@ from experiments.v5_suite import write_payload
 from vulrg import actions_for
 from vulrg.scenario import Dependency, scenario_from_dict
 
-CACHE_DIR = Path(__file__).resolve().parents[1] / "results/.v5/r16-ctrl"
+CACHE_DIR = Path(__file__).resolve().parents[1] / "results/.v5/r16-ctrl-v2"
 
 
 def _ckpt_path(job):
@@ -49,33 +50,58 @@ def _ckpt_path(job):
 
 def _consumer_set_1(seed):
     dep_rng = Random(seed + 900_007)
-    # Match scenario_from_dict's sorted dependency order on shared_spof.
-    return [f"a{pod * 10 + pos:04}.service" for pod in range(4, 12) for pos in sorted(dep_rng.sample((3, 4, 7), 3))]
+    out = [f"a{pod * 10 + pos:04}.service" for pod in range(4, 12) for pos in sorted(dep_rng.sample((3, 4, 7), 3))]
+    return ["a0004.service" if c == "a0084.service" else c for c in out]
 
 
 def _consumer_set_2(seed):
     dep_rng = Random(seed + 910_007)
-    return [
+    out = [
         f"a{pod * 10 + pos:04}.service"
         for pod in (0, 1, 2, 3, 4, 5, 9, 11)
         for pos in dep_rng.sample((1, 4, 7), 3)
     ]
+    return ["a0077.service" if c == "a0007.service" else c for c in out]
+
+
+def _validate_matched_graph(scenario, consumers, provider):
+    """Verify exact 24 external consumers, no self-loops, no duplicate pairs, and DAG acyclicity."""
+    if len(consumers) != 24 or len(set(consumers)) != 24 or provider in set(consumers):
+        raise ValueError("Invalid matched consumer set")
+    direct = [d.dependent for d in scenario.dependencies if d.prerequisite == provider]
+    if len(direct) != 24 or set(direct) != set(consumers):
+        raise ValueError(f"Expected 24 exact direct consumers on {provider}, got {len(direct)}")
+    seen = set()
+    g = nx.DiGraph()
+    for d in scenario.dependencies:
+        if d.dependent == d.prerequisite:
+            raise ValueError(f"Self-loop in dependencies: {d}")
+        pair = (d.dependent, d.prerequisite)
+        if pair in seen:
+            raise ValueError(f"Duplicate dependency pair: {pair}")
+        seen.add(pair)
+        g.add_edge(d.prerequisite, d.dependent)
+    if not nx.is_directed_acyclic_graph(g):
+        raise ValueError("Dependency graph contains a cycle")
 
 
 def _scenario_for_consumers_and_provider(base, consumers, provider):
-    """Attach the exact same 24 consumer dependencies to either original a0006.service or relocated a0084.service."""
+    """Attach the exact same 24 consumer dependencies to either a0006.service or a0084.service."""
     if provider == "a0084.service":
         vulns = _swap_component_vulns(dict(base.vulnerabilities), "a0006.service", "a0084.service")
-        vulns = _swap_component_vulns(vulns, "a0016.service", "a0063.service")
-        vulns = _swap_component_vulns(vulns, "a0026.service", "a0106.service")
-        vulns = _swap_component_vulns(vulns, "a0036.service", "a0116.service")
         sc = replace(base, vulnerabilities=vulns)
     elif provider == "a0006.service":
         sc = base
     else:
         raise ValueError(provider)
-    deps = list(sc.dependencies) + [Dependency(c, provider, ("SR", "DR"), 0.90, None) for c in consumers]
-    return replace(sc, dependencies=tuple(deps))
+    base_deps = [
+        d for d in sc.dependencies
+        if not (d.dependent == "a0007.service" and d.prerequisite == "a0006.service")
+    ]
+    deps = base_deps + [Dependency(c, provider, ("SR", "DR"), 0.90, None) for c in consumers]
+    matched = replace(sc, dependencies=tuple(deps))
+    _validate_matched_graph(matched, consumers, provider)
+    return matched
 
 
 def _seed_worker(job):
@@ -240,12 +266,21 @@ def main():
     beam_ratio_rows = []
     strict_improve = 0
     strict_worse_ideal = 0
+    strict_worse_both_ideal = 0
+    strict_opposite_l = 0
     for s in all_seeds:
         qd = by_seed[s]["q_beam_vs_ratio"]
         if qd["obj_beam"] - qd["obj_ratio"] > 1e-12:
             strict_improve += 1
-            if qd["beam_l_ideal"] - qd["ratio_l_ideal"] > 1e-12:
+            worse_l = qd["beam_l_ideal"] - qd["ratio_l_ideal"] > 1e-12
+            worse_c = qd["beam_c"] - qd["ratio_c"] > 1e-12
+            better_faulty_l = qd["beam_l_faulty"] - qd["ratio_l_faulty"] < -1e-12
+            if worse_l:
                 strict_worse_ideal += 1
+            if worse_l and worse_c:
+                strict_worse_both_ideal += 1
+            if worse_l and better_faulty_l:
+                strict_opposite_l += 1
     for sp, seeds in SPLITS.items():
         s_list = list(seeds)
         draws = weights(tuple(s_list))
@@ -265,37 +300,22 @@ def main():
             faulty_l=paired(float(d_l_f.sum() / base_l_f.sum()), (draws @ d_l_f) / (draws @ base_l_f)),
         ))
 
-    # Cross-check Set1 orig (shared_spof) & Set2 alt (alt_spof) against v5_r15_controls.json
-    root = Path(__file__).resolve().parents[1]
-    max_diff = 0.0
-    r15_path = root / "results/v5_r15_controls.json"
-    if r15_path.exists():
-        r15 = json.loads(r15_path.read_text())
-        cl_map = {(r["split"], r["design"]): r for r in r15["cross_layout_paired"]}
-        for row in fixed_layout_rows:
-            if row["model"] == "M3":
-                ref = cl_map[row["split"], "1-Hop SPOF"]
-                if row["consumer_set"] == "Set1":
-                    max_diff = max(max_diff, abs(row["orig_gain"] - ref["orig_gain"]))
-                elif row["consumer_set"] == "Set2":
-                    max_diff = max(max_diff, abs(row["alt_gain"] - ref["alt_gain"]))
-    if max_diff > 1e-12:
-        raise ArithmeticError(f"Cross-archive mismatch vs R15: {max_diff}")
-
     payload = dict(
-        extension_version="5.7-ext",
-        verification=dict(max_archive_diff=max_diff),
+        extension_version="5.8-ext",
+        verification=dict(matched_graphs_validated=len(all_seeds) * 4),
         fixed_consumer_layout=fixed_layout_rows,
         q_beam_vs_ratio=dict(
             total_seeds=len(all_seeds),
             strict_obj_improved=strict_improve,
             worse_ideal_l_given_improved=strict_worse_ideal,
+            worse_both_ideal_lc_given_improved=strict_worse_both_ideal,
+            opposite_l_direction_given_improved=strict_opposite_l,
             splits=beam_ratio_rows,
         ),
         elapsed_seconds=perf_counter() - started,
     )
     write_payload("r16_controls", payload)
-    print(f"Wrote results/v5_r16_controls.json in {payload['elapsed_seconds']:.1f}s (max_diff={max_diff:.2e})")
+    print(f"Wrote results/v5_r16_controls.json in {payload['elapsed_seconds']:.1f}s (validated={payload['verification']['matched_graphs_validated']})")
 
 
 if __name__ == "__main__":

@@ -217,7 +217,7 @@ def external(d):
                 ("M1_all_0.002", "isolated", "All(282)/I"), ("M1_all_0.002", "shared_transitive", "All(282)/B"))):
             epss, cvss = [one(arms, prior=prior, model=model, design=design)
                           for prior in ("Pure-EPSS", "Pure-CVSS")]
-            ax.text(2*group+1, 5.18, name, ha="center", fontsize=5.8)
+            ax.text(2*group+1, 5.18, name, ha="center", fontsize=6.4)
             for j, endpoint in enumerate((C, L)):
                 x = 2*group+j
                 for i, policy in enumerate(PLANNERS):
@@ -226,13 +226,13 @@ def external(d):
                     sig = "*" if ci and (ci[0] > 0 or ci[1] < 0) else ""
                     color = BLUE if delta < 0 else RED
                     ax.add_patch(Rectangle((x, 4-i), 1, 1, color=color, alpha=min(.85, abs(delta)/45), lw=0))
-                    ax.text(x+.5, 4.5-i, f"{delta:+.1f}{sig}", fontsize=5.5, ha="center", va="center",
+                    ax.text(x+.5, 4.5-i, f"{delta:+.1f}{sig}", fontsize=6.1, ha="center", va="center",
                             color="white" if abs(delta) > 29 else INK)
             if group:
                 ax.axvline(2*group, color="white", lw=1.6)
         ax.set(xlim=(0, 8), ylim=(0, 5.65))
         ax.set_xticks(np.arange(8)+.5, ["C", "L"]*4)
-        ax.set_yticks(np.arange(5)+.5, PLANNERS[::-1], fontsize=5.9)
+        ax.set_yticks(np.arange(5)+.5, PLANNERS[::-1], fontsize=6.4)
         ax.tick_params(length=0)
     title(c, "c", "M1 window-new KEV  /  12 quarters")
     for j, design in enumerate(("Realized-120", "Realized-120 (1-Broker)")):
