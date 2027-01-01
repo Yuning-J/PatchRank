@@ -661,3 +661,39 @@ class ReviewControlsTests(unittest.TestCase):
         self.assertIsNotNone(st["p_holm"])
         self.assertGreaterEqual(st["p_holm"], st["p_raw"])
 
+    def test_r14_reserved_schedule_and_checkpoint_summary(self):
+        from experiments import v5_r14_controls as r14c
+        from experiments.v5_config import EXP_NO_DEP, MAIN
+        from experiments.v5_dep_failover import planning_model
+        from experiments.v5_planner import Planner
+        raw = generate(120, 13100)
+        base = scenario_from_dict(raw)
+        for design, supplier_cid in r14c.SUPPLIER_COMPONENTS.items():
+            sc = r14c._scenario_for(base, 13100, design)
+            acts = actions_for(sc, "instance")
+            budgets = budgets_for(acts, r14c.TIGHT_GRID)
+            nodep = Planner(planning_model(sc, "Pure-EPSS", EXP_NO_DEP), acts).run(budgets)
+            res_plan, reserved = r14c._reserved_schedule(sc, base, acts, budgets, nodep, supplier_cid)
+            self.assertEqual(len(reserved), 3)
+            self.assertEqual(_cost(res_plan[2]), budgets[2])
+            self.assertTrue(set(reserved).issubset(res_plan[2]))
+        # Smoke test _checkpoint_summary schema on two synthetic rows
+        sample_rows = []
+        for s in (13100, 13101):
+            sample_rows.append(dict(
+                seed=s, minimum=1, budgets=[0, 17, 35, 52, 70],
+                curves={"M3": {
+                    MAIN: [[10.0, 10.0], [7.0, 6.0], [5.0, 4.0], [3.5, 3.0], [2.0, 2.0]],
+                    EXP_NO_DEP: [[10.0, 10.0], [8.0, 7.0], [6.0, 6.5], [4.5, 4.5], [3.0, 2.5]],
+                    r14c.RESERVED_POLICY: [[10.0, 10.0], [7.5, 6.5], [5.5, 5.0], [4.0, 3.5], [2.5, 2.2]],
+                }},
+            ))
+        summary = r14c._checkpoint_summary(
+            sample_rows, "M3", (MAIN, EXP_NO_DEP, r14c.RESERVED_POLICY),
+            r14c.TIGHT_LABELS, r14c.RESERVED_PAIRS, apply_holm=True,
+        )
+        self.assertEqual(set(summary["points"]), set(r14c.TIGHT_LABELS))
+        con = summary["points"]["10%"]["business_loss"]["contrasts"]
+        self.assertLess(con["vulrg_vs_reserved"]["delta"], 0.0)
+        self.assertIsNotNone(con["vulrg_vs_reserved"]["p_holm"])
+

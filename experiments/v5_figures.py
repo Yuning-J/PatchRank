@@ -213,11 +213,11 @@ def external(d):
         title(ax, letter, f"{key}  /  CVSS − EPSS (pp; * CI≠0)")
         ax.grid(False)
         for group, (model, design, name) in enumerate((
-                ("M1_new_0.002", "isolated", "New / I"), ("M1_new_0.002", "shared_transitive", "New / B"),
-                ("M1_all_0.002", "isolated", "All / I"), ("M1_all_0.002", "shared_transitive", "All / B"))):
+                ("M1_new_0.002", "isolated", "New(25)/I"), ("M1_new_0.002", "shared_transitive", "New(25)/B"),
+                ("M1_all_0.002", "isolated", "All(282)/I"), ("M1_all_0.002", "shared_transitive", "All(282)/B"))):
             epss, cvss = [one(arms, prior=prior, model=model, design=design)
                           for prior in ("Pure-EPSS", "Pure-CVSS")]
-            ax.text(2*group+1, 5.18, name, ha="center", fontsize=6.2)
+            ax.text(2*group+1, 5.18, name, ha="center", fontsize=5.8)
             for j, endpoint in enumerate((C, L)):
                 x = 2*group+j
                 for i, policy in enumerate(PLANNERS):
@@ -281,41 +281,47 @@ def service(d):
     legend(a, loc="upper center", fontsize=5.4, ncol=2)
 
     title(b, "b", "4-Replica HA / fixed-plan failover (M3)")
-    sweep = d.dep["failover_sweep"]
     t_vals = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
-    series = [
-        ("Pure-EPSS", "10%", "EPSS 10%", 2),
-        ("Pure-CVSS", "10%", "CVSS 10%", 1),
-        ("Pure-EPSS", "20%", "EPSS 20%", 0),
-        ("Pure-CVSS", "20%", "CVSS 20%", 4),
-    ]
-    for prior, budget_key, label, c_idx in series:
-        for split, ls in (("primary", "-"), ("confirmation", "--")):
-            pts = [one(sweep, split=split, prior=prior, model="M3", budget=budget_key, t=tv)
-                   for tv in t_vals]
-            ys = [100 * p["business_loss"]["dep_under_exp"]["delta"] for p in pts]
-            b.plot(t_vals, ys, color=COLORS[c_idx], ls=ls, marker=MARKS[c_idx] if split == "primary" else None,
-                   ms=2.8, lw=1.15 if split == "primary" else 0.95,
-                   label=label if split == "primary" else None)
+    if d.r14:
+        gsweep = d.r14["gamma_failover_sweep"]
+        g_series = [
+            ("Pure-EPSS", "10%", "g100_vs_nodep", "EPSS 10% (γ=1)", 0),
+            ("Pure-EPSS", "10%", "g025_vs_nodep", "EPSS 10% (γ=0.25)", 2),
+            ("Pure-CVSS", "10%", "g100_vs_nodep", "CVSS 10% (γ=1)", 1),
+            ("Pure-EPSS", "20%", "g100_vs_nodep", "EPSS 20% (γ=1)", 4),
+        ]
+        for prior, budget_key, c_key, label, c_idx in g_series:
+            for split, ls in (("primary", "-"), ("confirmation", "--")):
+                pts = [one(gsweep, split=split, prior=prior, model="M3", budget=budget_key, t=tv)
+                       for tv in t_vals]
+                ys = [100 * p["business_loss"][c_key]["delta"] for p in pts]
+                b.plot(t_vals, ys, color=COLORS[c_idx], ls=ls,
+                       marker=MARKS[c_idx] if split == "primary" else None,
+                       ms=2.8, lw=1.15 if split == "primary" else 0.95,
+                       label=label if split == "primary" else None)
+    else:
+        sweep = d.dep["failover_sweep"]
+        series = [
+            ("Pure-EPSS", "10%", "EPSS 10%", 2),
+            ("Pure-CVSS", "10%", "CVSS 10%", 1),
+            ("Pure-EPSS", "20%", "EPSS 20%", 0),
+            ("Pure-CVSS", "20%", "CVSS 20%", 4),
+        ]
+        for prior, budget_key, label, c_idx in series:
+            for split, ls in (("primary", "-"), ("confirmation", "--")):
+                pts = [one(sweep, split=split, prior=prior, model="M3", budget=budget_key, t=tv)
+                       for tv in t_vals]
+                ys = [100 * p["business_loss"]["dep_under_exp"]["delta"] for p in pts]
+                b.plot(t_vals, ys, color=COLORS[c_idx], ls=ls,
+                       marker=MARKS[c_idx] if split == "primary" else None,
+                       ms=2.8, lw=1.15 if split == "primary" else 0.95,
+                       label=label if split == "primary" else None)
     b.axhline(0, color=INK, lw=.75, ls=":")
-    if d.chaos:
-        cm = d.chaos["fig3b_mapping"]
-        t60 = cm["C1_pc_kill1 | requests W60"]["t"]
-        treroute = cm["C1_pc_kill1 | requests Wreroute"]["t"]
-        tout1 = cm["C1_pc_kill1 | outage>=1s"]["t"]
-        b.axvspan(t60, tout1, ymin=0.0, ymax=0.14, color="#E6ECF2", alpha=0.85, zorder=1)
-        b.hlines(-19.8, t60, tout1, colors=INK, lw=1.0, zorder=3)
-        for tx in (t60, treroute, tout1):
-            b.scatter([tx], [-19.8], marker="^", s=14, color=INK, zorder=4)
-        b.text(0.435, -19.8, "Boutique 1-kill:\n60s (0.006), Ready (0.21), ≥1s (0.41)", fontsize=4.6,
-               color=INK, va="center", ha="left")
-        b.text(0.99, 2.7, "Stall / Redis: q = 0.98–0.99 > q(1) →", fontsize=4.7, color=INK,
-               ha="right", va="bottom")
     b.set_xticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    b.set_ylim(-21.8, 15.5)
-    b.set_xlabel("Failover fault scale t (solid Primary, dashed Confirm)")
-    b.set_ylabel("VulRG − Exp-No-Dep (pp)")
-    legend(b, loc="upper right", fontsize=5.3, ncol=2)
+    b.set_ylim(-12.5, 15.5)
+    b.set_xlabel("Failover fault scale t (Primary / Confirm)", fontsize=6.5)
+    b.set_ylabel("Policy − Exp-No-Dep (pp)")
+    legend(b, loc="upper right", fontsize=5.1, ncol=2)
 
     title(c, "c", "Dependency cut vs. best non-dep (M3)")
     delta_specs = [
@@ -338,22 +344,49 @@ def service(d):
     c.set_ylabel("VulRG − best non-dep (pp)")
     legend(c, loc="lower right", fontsize=5.2, ncol=1)
 
-    title(e, "d", "2-Broker / matched horizon H (M3)")
-    matched_d = one(matched, split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
-    exp_d = one(d.controls["exp_depth"], split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
-    depth_series = [
-        (exp_d, "Exp-H3", "VulRG (H=3)", 0),
-        (exp_d, "Exp-H2", "Exp H=2", 3),
-        (exp_d, "Exp-H1", "Exp H=1", 4),
-        (exp_d, "Exp-No-Dep", "Exp-No-Dep", 2),
-        (matched_d, NO_EXP, NO_EXP, 1),
-    ]
-    for src, pol, lbl, ci in depth_series:
-        line(e, BUDGET[1:7], src["trajectories"][pol][L][1:7], ci, lbl)
-    e.set_xticks(BUDGET[1:7])
-    e.set_xlabel("Patch budget (%)")
-    e.set_ylabel("Residual loss")
-    legend(e, loc="upper right", fontsize=5.3)
+    if d.chaos:
+        title(e, "d", "Online Boutique / 3-replica disruption")
+        arms = d.chaos["arms"]
+        specs = [
+            ("C1_cart_kill1", "Kill cart (20)", GREEN),
+            ("C2_pc_killpinned", "Kill pinned (12)", BLUE),
+            ("C1_pc_kill1", "Kill random (20)", SKY),
+            ("D_pc_killall", "Kill all 3 (10)", GOLD),
+            ("C2_pc_stallpinned", "Stall pinned (12)", RED),
+            ("D_redis_outage", "Shared Redis (10)", PURPLE),
+        ]
+        vals = [100.0 * arms[k]["windows"]["W60"]["pooled_rate"] for k, _, _ in specs]
+        los = [v - 100.0 * arms[k]["windows"]["W60"]["per_trial"]["min"] for (k, _, _), v in zip(specs, vals)]
+        his = [100.0 * arms[k]["windows"]["W60"]["per_trial"]["max"] - v for (k, _, _), v in zip(specs, vals)]
+        y_pos = np.arange(len(specs))
+        e.barh(y_pos, vals, color=[col for _, _, col in specs], height=.62,
+               xerr=[los, his], error_kw=dict(ecolor=INK, capsize=2, lw=.8))
+        e.set_yticks(y_pos, [lbl for _, lbl, _ in specs], fontsize=5.8)
+        e.invert_yaxis()
+        e.set_xlim(0, 122)
+        e.set_xticks([0, 25, 50, 75, 100])
+        e.set_xlabel("60 s failure share (%, whisker: trial range)", fontsize=6.5)
+        for yi, (k, _, _), v in zip(y_pos, specs, vals):
+            hi_end = 100.0 * arms[k]["windows"]["W60"]["per_trial"]["max"]
+            lbl = f"{v:.2f}%" if v < 1.0 else f"{v:.1f}%"
+            e.text(hi_end + 1.8, yi, lbl, va="center", ha="left", fontsize=5.8)
+    else:
+        title(e, "d", "2-Broker / matched horizon H (M3)")
+        matched_d = one(matched, split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
+        exp_d = one(d.controls["exp_depth"], split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")
+        depth_series = [
+            (exp_d, "Exp-H3", "VulRG (H=3)", 0),
+            (exp_d, "Exp-H2", "Exp H=2", 3),
+            (exp_d, "Exp-H1", "Exp H=1", 4),
+            (exp_d, "Exp-No-Dep", "Exp-No-Dep", 2),
+            (matched_d, NO_EXP, NO_EXP, 1),
+        ]
+        for src, pol, lbl, ci in depth_series:
+            line(e, BUDGET[1:7], src["trajectories"][pol][L][1:7], ci, lbl)
+        e.set_xticks(BUDGET[1:7])
+        e.set_xlabel("Patch budget (%)")
+        e.set_ylabel("Residual loss")
+        legend(e, loc="upper right", fontsize=5.3)
     return fig
 
 

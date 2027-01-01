@@ -1244,3 +1244,39 @@ class HorizonTests(unittest.TestCase):
                         actual = ((full.initial.system - full.evaluate(patches).system)
                                   - (short.initial.system - short.evaluate(patches).system))
                         self.assertAlmostEqual(result["renormalized_diff"], actual, delta=1e-13)
+
+    def test_proposition3_knapsack_reduction_with_floor_arc(self):
+        weights = (2, 3, 4, 5)
+        values = (3, 4, 5, 7)
+        capacity = 7
+        max_v = max(values)
+        raw = fixture(("b0", "b1", "b2", "b3"))
+        for i, (w_i, v_i) in enumerate(zip(weights, values, strict=True)):
+            asset = f"b{i}"
+            comp = raw["components"][i]
+            comp["cost"] = w_i
+            vulnerability(raw, asset, asset + ".os", f"k{i}", av="L", foothold=False,
+                          epss=v_i / max_v, impact=6.0)
+        cfg = Config(phi_mode="connected", uniform_centrality=True, criticality_weights=(0.0, 1.0),
+                     prior="Pure-EPSS", exposure_conditioned_local=True, assumed_breach_pi=0.0)
+        # Empty E_N zeroes frozen local multipliers and collapses all action reductions.
+        degenerate = RiskModel(scenario_from_dict(raw), cfg)
+        self.assertEqual(degenerate.initial.system - degenerate.evaluate(("k0", "k3")).system, 0.0)
+
+        # Adding a finding-free entry arc EXT -> b_i with floor b=0.1 restores the exact Knapsack modular objective.
+        b = 0.1
+        for i in range(len(weights)):
+            network(raw, "EXT", f"b{i}", access=1.0, mitigation=1.0, baseline=b,
+                    forwarding=False, exposed_components=[])
+        sc = scenario_from_dict(raw)
+        model = RiskModel(sc, cfg)
+        c0 = model.centrality["b0.os"]
+        scale = (1.0 - cfg.network_mix) * c0 * b / max_v
+        for subset in ((0,), (1, 2), (0, 3), (0, 1, 2, 3)):
+            patches = tuple(f"k{i}" for i in subset)
+            gain = model.initial.system - model.evaluate(patches).system
+            self.assertAlmostEqual(gain, scale * sum(values[i] for i in subset), delta=1e-13)
+        oracle = exact_oracle_portfolios(model, actions_for(sc, "bundle"), (0, capacity))[capacity]
+        self.assertEqual(sum(a.cost for a in oracle), capacity)
+        self.assertEqual({a.id for a in oracle}, {"b0.os", "b3.os"})
+
