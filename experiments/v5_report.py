@@ -1,4 +1,6 @@
 """Readable decision tables from the same data structures as the machine-readable results."""
+import json
+from pathlib import Path
 from collections import Counter
 from numpy import mean
 
@@ -17,7 +19,7 @@ def dual(row, label, policy):
                       for e in ENDPOINTS)
 
 
-def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkthrough, architecture, stress):
+def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkthrough, architecture, stress, chaos=None):
     lines = ["# Empirical audit", "",
              "The locked protocol specifies hypotheses and multiplicity control. It gives no pass thresholds. "
              "The decisions below use a two-sided 5% family level for primary tests and descriptive comparisons "
@@ -249,4 +251,18 @@ def decision_report(baseline, factorial, alignment, scaling, diagnostics, walkth
     table(["Design", "Model", "Perturbation", "Budget", SEQ[0], SEQ[2], SEQ[1]],
           [[r["design"], r["model"], r["delta"], k] + [dual(r, k, p) for p in (SEQ[0], SEQ[2], SEQ[1])]
            for r in architecture["misspecification"] for k in LABELS[:2]])
+    if chaos is None:
+        chaos_path = Path(__file__).resolve().parents[1] / "results/chaos_boutique/summary_metrics.json"
+        if chaos_path.exists():
+            chaos = json.loads(chaos_path.read_text(encoding="utf-8"))
+    if chaos:
+        lines += ["", "## Live Microservice Failover Telemetry (Online Boutique / Chaos Mesh)", "",
+                  f"Executed {chaos['trials_analysed']} / {chaos['trials_scheduled']} scheduled trials on Online Boutique v0.10.8 "
+                  "(3 replicas, default probes, ClusterIP).", ""]
+        table(["Arm", "Trials", "W60 failed / total", "q", "Outage >=1s"],
+              [[arm, info["trials"],
+                f"{info['windows']['W60']['failed']} / {info['windows']['W60']['total']}",
+                f"{info['windows']['W60']['pooled_rate']:.4f}",
+                f"{info['events']['outage_ge_1s']['trials_with_event']}/{info['trials']}"]
+               for arm, info in chaos["arms"].items()])
     return "\n".join(lines)

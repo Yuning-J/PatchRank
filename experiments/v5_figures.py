@@ -298,8 +298,21 @@ def service(d):
                    ms=2.8, lw=1.15 if split == "primary" else 0.95,
                    label=label if split == "primary" else None)
     b.axhline(0, color=INK, lw=.75, ls=":")
+    if d.chaos:
+        cm = d.chaos["fig3b_mapping"]
+        t60 = cm["C1_pc_kill1 | requests W60"]["t"]
+        treroute = cm["C1_pc_kill1 | requests Wreroute"]["t"]
+        tout1 = cm["C1_pc_kill1 | outage>=1s"]["t"]
+        b.axvspan(t60, tout1, ymin=0.0, ymax=0.14, color="#E6ECF2", alpha=0.85, zorder=1)
+        b.hlines(-19.8, t60, tout1, colors=INK, lw=1.0, zorder=3)
+        for tx in (t60, treroute, tout1):
+            b.scatter([tx], [-19.8], marker="^", s=14, color=INK, zorder=4)
+        b.text(0.435, -19.8, "Boutique 1-kill:\n60s (0.006), Ready (0.21), ≥1s (0.41)", fontsize=4.6,
+               color=INK, va="center", ha="left")
+        b.text(0.99, 2.7, "Stall / Redis: q = 0.98–0.99 > q(1) →", fontsize=4.7, color=INK,
+               ha="right", va="bottom")
     b.set_xticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    b.set_ylim(-19, 15.5)
+    b.set_ylim(-21.8, 15.5)
     b.set_xlabel("Failover fault scale t (solid Primary, dashed Confirm)")
     b.set_ylabel("VulRG − Exp-No-Dep (pp)")
     legend(b, loc="upper right", fontsize=5.3, ncol=2)

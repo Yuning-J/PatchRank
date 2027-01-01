@@ -1,0 +1,489 @@
+{
+ "captured_at": "2026-12-31T14:14:46+08:00",
+ "host": {
+  "os": "Ubuntu 26.04.1 LTS",
+  "kernel": "7.0.0-48-generic",
+  "cpu": "INTEL(R) XEON(R) GOLD 6544Y",
+  "logical_cpus": 64,
+  "ram_gib": 1003.0,
+  "shared_machine": "other users' containers and GPU jobs ran throughout; load average is stored per trial in meta.json",
+  "inotify_max_user_instances": 128
+ },
+ "docker": {
+  "client": "29.10.2",
+  "server": "29.10.2",
+  "storage": "overlayfs"
+ },
+ "kubernetes": {
+  "distro": "kind kind v0.33.0 go1.26.7 linux/amd64",
+  "nodes": 1,
+  "node_image": "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0",
+  "server": "v1.35.8",
+  "container_runtime": "containerd://2.3.4",
+  "kube_proxy_mode": "iptables",
+  "cni": "kindnet (kind default)"
+ },
+ "chaos_mesh": {
+  "chart": "2.8.10",
+  "images": [
+   "cr.chaos-mesh.dev/chaos-mesh/chaos-daemon@sha256:b1811ec6d08776391962fff1169c399e41cfdea26fa1782cd45645af0253ec1a",
+   "cr.chaos-mesh.dev/chaos-mesh/chaos-mesh@sha256:1aacc737658ad6155038d4d67f8f869fde6187065034020f1da908c0f3edad10"
+  ],
+  "pod_failure_pause_image": "registry.k8s.io/pause:3.10"
+ },
+ "load_generator": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)",
+ "helm": "v4.3.3+gcd79a89",
+ "online_boutique": {
+  "tag": "v0.10.8",
+  "commit": "bcd27649343f6282bdf18deb3c4ede339ace7e4e",
+  "manifest": "release/kubernetes-manifests.yaml, unmodified; loadgenerator scaled to 0",
+  "hpa_or_pdb": "none shipped, none added",
+  "images": {
+   "adservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice@sha256:2463819ff8084f2ede9c169dee878651c58f6ec08777433c716e35abc8309cfc"
+   },
+   "cartservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice@sha256:1374d4949d53f20f81542a954d99b11ac2ccecac411bb1352811c2e69e77e34e"
+   },
+   "checkoutservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice@sha256:781f06ad469ed1c1b1199d8d29c4507ebeab58491cecfa5999dad77c35404033"
+   },
+   "currencyservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice@sha256:3d92f1130a38c0f5a8096395a43476b71258923ce3447060fc89ecf7f549f3be"
+   },
+   "emailservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice@sha256:2f6bb1a1089cd8cef247d44801945fd22a158bb07b9a1e6c52e5ccac190d8b72"
+   },
+   "frontend:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend@sha256:328b6dee24c151651cb07291e99c7e4ed8e2ea85a22140916f0ae822228713e0"
+   },
+   "paymentservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice@sha256:8a02dae28f8e3acec259cb22d208f9f2c62da9b3d9318047474ade345334c504"
+   },
+   "productcatalogservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice@sha256:ecdde8a5a14e888f6df7c142fc29a4e6bc9378493ad54924b96c736651520c32"
+   },
+   "recommendationservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice@sha256:a30127743e9895230a260a3ec5ab3aad58b206f823306c954e8e31f6648e4ec9"
+   },
+   "redis:alpine": {
+    "image": "docker.io/library/redis:alpine",
+    "digest": "docker.io/library/redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2"
+   },
+   "shippingservice:v0.10.8": {
+    "image": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.8",
+    "digest": "us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice@sha256:af383e894008bd6e9b6a7cb4dbce23dea84664c2f1b7b0133be2c2a28d13bfed"
+   }
+  }
+ },
+ "patchrank": {
+  "commit": "a6529e7f8dd3d3c6ccb46b21294103ced9d7fb9a"
+ },
+ "effective_probes_and_resources": {
+  "adservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 9555,
+     "service": ""
+    },
+    "initialDelaySeconds": 20,
+    "periodSeconds": 15,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 9555,
+     "service": ""
+    },
+    "initialDelaySeconds": 20,
+    "periodSeconds": 15,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "300m",
+     "memory": "300Mi"
+    },
+    "requests": {
+     "cpu": "200m",
+     "memory": "180Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "cartservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 7070,
+     "service": ""
+    },
+    "initialDelaySeconds": 15,
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 7070,
+     "service": ""
+    },
+    "initialDelaySeconds": 15,
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "300m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "200m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "checkoutservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 5050,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 5050,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 30
+  },
+  "currencyservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 7000,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 7000,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "emailservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 8080,
+     "service": ""
+    },
+    "periodSeconds": 5,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 8080,
+     "service": ""
+    },
+    "periodSeconds": 5,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "frontend": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "httpGet": {
+     "httpHeaders": [
+      {
+       "name": "Cookie",
+       "value": "shop_session-id=x-readiness-probe"
+      }
+     ],
+     "path": "/_healthz",
+     "port": 8080,
+     "scheme": "HTTP"
+    },
+    "initialDelaySeconds": 10,
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "httpGet": {
+     "httpHeaders": [
+      {
+       "name": "Cookie",
+       "value": "shop_session-id=x-liveness-probe"
+      }
+     ],
+     "path": "/_healthz",
+     "port": 8080,
+     "scheme": "HTTP"
+    },
+    "initialDelaySeconds": 10,
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 30
+  },
+  "loadgenerator": {
+   "readinessProbe": null,
+   "livenessProbe": null,
+   "resources": {
+    "limits": {
+     "cpu": "500m",
+     "memory": "512Mi"
+    },
+    "requests": {
+     "cpu": "300m",
+     "memory": "256Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "paymentservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 50051,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 50051,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "productcatalogservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 3550,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 3550,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "recommendationservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 8080,
+     "service": ""
+    },
+    "periodSeconds": 5,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 8080,
+     "service": ""
+    },
+    "periodSeconds": 5,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "450Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "220Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 5
+  },
+  "redis-cart": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "periodSeconds": 5,
+    "successThreshold": 1,
+    "tcpSocket": {
+     "port": 6379
+    },
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "periodSeconds": 5,
+    "successThreshold": 1,
+    "tcpSocket": {
+     "port": 6379
+    },
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "125m",
+     "memory": "256Mi"
+    },
+    "requests": {
+     "cpu": "70m",
+     "memory": "200Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 30
+  },
+  "shippingservice": {
+   "readinessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 50051,
+     "service": ""
+    },
+    "periodSeconds": 5,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "livenessProbe": {
+    "failureThreshold": 3,
+    "grpc": {
+     "port": 50051,
+     "service": ""
+    },
+    "periodSeconds": 10,
+    "successThreshold": 1,
+    "timeoutSeconds": 1
+   },
+   "resources": {
+    "limits": {
+     "cpu": "200m",
+     "memory": "128Mi"
+    },
+    "requests": {
+     "cpu": "100m",
+     "memory": "64Mi"
+    }
+   },
+   "terminationGracePeriodSeconds": 30
+  }
+ }
+}

@@ -491,3 +491,23 @@ The crossing is the first observed loss of advantage over EPSS, interpolated bet
 | shared_redundant_faults | M3 | +40% | 10% | 0.2240 / 0.2331 | 0.1556 / 0.3770 | 0.1880 / 0.3894 |
 | shared_redundant_faults | M2_cvss | +40% | 5% | 0.7044 / 0.7984 | 0.6988 / 0.8176 | 0.7110 / 0.8067 |
 | shared_redundant_faults | M2_cvss | +40% | 10% | 0.5107 / 0.5438 | 0.4295 / 0.6238 | 0.4830 / 0.6450 |
+
+
+## Live Microservice Failover Telemetry (Online Boutique / Chaos Mesh)
+
+Executed 124 / 124 scheduled trials on Online Boutique v0.10.8 (3 replicas, default probes, ClusterIP).
+
+| Arm | Trials | W60 failed / total | q | Outage >=1s |
+| :--: | :--: | :--: | :--: | :--: |
+| B_pc_kill | 6 | 2862 / 9000 | 0.3180 | 6/6 |
+| B_redis_outage | 6 | 8912 / 9000 | 0.9902 | 6/6 |
+| B_cart_outage | 6 | 8977 / 9000 | 0.9974 | 6/6 |
+| B_pc_outage | 6 | 6894 / 9000 | 0.7660 | 6/6 |
+| C1_cart_kill1 | 20 | 0 / 30000 | 0.0000 | 0/20 |
+| D_pc_killall | 10 | 4771 / 15000 | 0.3181 | 10/10 |
+| D_redis_outage | 10 | 14821 / 15000 | 0.9881 | 10/10 |
+| C2_pc_stallpinned | 12 | 17589 / 18000 | 0.9772 | 12/12 |
+| C1_pc_kill1 | 20 | 42 / 30000 | 0.0014 | 2/20 |
+| C2_pc_killpinned | 12 | 21 / 18000 | 0.0012 | 1/12 |
+| X_stall_probe1s | 10 | 13837 / 15000 | 0.9225 | 10/10 |
+| Y_stall_20min | 3 | 4248 / 4500 | 0.9440 | 3/3 |
