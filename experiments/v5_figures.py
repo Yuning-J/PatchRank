@@ -258,7 +258,7 @@ def external(d):
 
 
 def service(d):
-    fig = figure(3.70)
+    fig = figure(2.94)
     a, b, c, e = fig.subplots(2, 2).flat
     title(a, "a", "Enterprise-120 / M3 loss (2×2 matched)")
     matched = d.dep["matched_factorial"]
@@ -275,12 +275,13 @@ def service(d):
         for j, x in enumerate((start, end)):
             a.scatter(x, y, s=9.5, edgecolors=COLORS[c_idx], marker=MARKS[i], zorder=3,
                       facecolors=COLORS[c_idx] if not j else "white", lw=.75, label=label if not j else None)
-    a.set_yticks(range(len(rows)), [DESIGNS[n] for n in panel_designs], fontsize=6.0)
-    a.set_ylim(len(rows) - 0.3, -3.2)
-    a.set_xlabel("Residual loss (solid 10%, open 20%)")
-    legend(a, loc="upper center", fontsize=5.4, ncol=2)
+    a.set_yticks(range(len(rows)), [DESIGNS[n] for n in panel_designs], fontsize=6.8)
+    a.set_ylim(len(rows) - 0.3, -3.1)
+    a.set_xlabel("Residual loss (solid 10%, open 20%)", fontsize=7.2)
+    a.tick_params(axis="x", labelsize=6.8)
+    legend(a, loc="upper center", fontsize=6.1, ncol=2)
 
-    title(b, "b", "4-Replica HA / fixed-plan failover (M3)")
+    title(b, "b", "4-Replica HA / failover sweep (M3)")
     t_vals = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
     if d.r14:
         gsweep = d.r14["gamma_failover_sweep"]
@@ -318,10 +319,11 @@ def service(d):
                        label=label if split == "primary" else None)
     b.axhline(0, color=INK, lw=.75, ls=":")
     b.set_xticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    b.set_ylim(-12.5, 15.5)
-    b.set_xlabel("Failover fault scale t (Primary / Confirm)", fontsize=6.5)
-    b.set_ylabel("Policy − Exp-No-Dep (pp)")
-    legend(b, loc="upper right", fontsize=5.1, ncol=2)
+    b.tick_params(labelsize=6.8)
+    b.set_ylim(-12.5, 19.5)
+    b.set_xlabel("Failover fault scale t (Primary / Confirm)", fontsize=7.0)
+    b.set_ylabel("Policy − Exp-No-Dep (pp)", fontsize=6.7)
+    legend(b, loc="upper right", fontsize=5.8, ncol=2)
 
     title(c, "c", "Dependency cut vs. best non-dep (M3)")
     delta_specs = [
@@ -339,13 +341,14 @@ def service(d):
         line(c, xs, ys, c_idx, label)
     c.axhline(0, color=INK, lw=.75, ls=":")
     c.set_xticks([0, 10, 20, 30, 40, 50])
+    c.tick_params(labelsize=6.8)
     c.set_xlim(-1, 51)
-    c.set_xlabel("Patch budget (%)")
-    c.set_ylabel("VulRG − best non-dep (pp)")
-    legend(c, loc="lower right", fontsize=5.2, ncol=1)
+    c.set_xlabel("Patch budget (%)", fontsize=7.2)
+    c.set_ylabel("VulRG − best (pp)", fontsize=7.2)
+    legend(c, loc="lower right", fontsize=6.0, ncol=1)
 
     if d.chaos:
-        title(e, "d", "Online Boutique / 3-replica disruption")
+        title(e, "d", "Online Boutique (3-rep cluster)")
         arms = d.chaos["arms"]
         specs = [
             ("C1_cart_kill1", "Kill cart (20)", GREEN),
@@ -361,15 +364,16 @@ def service(d):
         y_pos = np.arange(len(specs))
         e.barh(y_pos, vals, color=[col for _, _, col in specs], height=.62,
                xerr=[los, his], error_kw=dict(ecolor=INK, capsize=2, lw=.8))
-        e.set_yticks(y_pos, [lbl for _, lbl, _ in specs], fontsize=5.8)
+        e.set_yticks(y_pos, [lbl for _, lbl, _ in specs], fontsize=6.7)
         e.invert_yaxis()
-        e.set_xlim(0, 122)
+        e.set_xlim(0, 126)
         e.set_xticks([0, 25, 50, 75, 100])
-        e.set_xlabel("60 s failure share (%, whisker: trial range)", fontsize=6.5)
+        e.tick_params(axis="x", labelsize=6.8)
+        e.set_xlabel("60 s failure share (%, whisker: trial range)", fontsize=7.2)
         for yi, (k, _, _), v in zip(y_pos, specs, vals):
             hi_end = 100.0 * arms[k]["windows"]["W60"]["per_trial"]["max"]
             lbl = f"{v:.2f}%" if v < 1.0 else f"{v:.1f}%"
-            e.text(hi_end + 1.8, yi, lbl, va="center", ha="left", fontsize=5.8)
+            e.text(hi_end + 1.8, yi, lbl, va="center", ha="left", fontsize=6.7)
     else:
         title(e, "d", "2-Broker / matched horizon H (M3)")
         matched_d = one(matched, split="primary", prior="Pure-EPSS", design="shared_two_brokers", model="M3")

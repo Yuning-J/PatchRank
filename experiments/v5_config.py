@@ -102,6 +102,7 @@ class Data:
         self.controls = read("review_controls") if (folder / "v5_review_controls.json").exists() else None
         self.r14 = read("r14_controls") if (folder / "v5_r14_controls.json").exists() else None
         self.r15 = read("r15_controls") if (folder / "v5_r15_controls.json").exists() else None
+        self.r16 = read("r16_controls") if (folder / "v5_r16_controls.json").exists() else None
         chaos_dir = folder / "chaos_boutique"
         self.chaos = (json.loads((chaos_dir / "summary_metrics.json").read_text(encoding="utf-8"))
                       if (chaos_dir / "summary_metrics.json").exists() else None)

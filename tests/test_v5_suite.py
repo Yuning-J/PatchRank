@@ -734,3 +734,21 @@ class ReviewControlsTests(unittest.TestCase):
         opt_3 = exact_oracle_portfolios(m_small, s_scaled, [36])[36]
         self.assertEqual(sorted(a.id for a in opt_1), sorted(a.id for a in opt_3))
 
+    def test_r16_fixed_consumer_layout_construction_and_overlap(self):
+        from experiments import v5_r14_controls as r14c
+        from experiments import v5_r16_controls as r16c
+        base = scenario_from_dict(generate(120, 13100))
+        c1 = r16c._consumer_set_1(13100)
+        c2 = r16c._consumer_set_2(13100)
+        self.assertEqual(len(c1), 24)
+        self.assertEqual(len(c2), 24)
+        self.assertEqual(len(set(c1) & set(c2)), 8)
+        sc_o = r16c._scenario_for_consumers_and_provider(base, c1, "a0006.service")
+        sc_a = r16c._scenario_for_consumers_and_provider(base, c1, "a0084.service")
+        self.assertEqual(sc_o, r14c._scenario_for(base, 13100, "shared_spof"))
+        sc_2a = r16c._scenario_for_consumers_and_provider(base, c2, "a0084.service")
+        self.assertEqual(sc_2a, r14c._scenario_for(base, 13100, "alt_spof"))
+        added_o = {d.dependent for d in sc_o.dependencies if d not in base.dependencies}
+        added_a = {d.dependent for d in sc_a.dependencies if d not in base.dependencies and d.prerequisite == "a0084.service"}
+        self.assertEqual(added_o, added_a)
+
