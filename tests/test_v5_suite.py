@@ -697,3 +697,40 @@ class ReviewControlsTests(unittest.TestCase):
         self.assertLess(con["vulrg_vs_reserved"]["delta"], 0.0)
         self.assertIsNotNone(con["vulrg_vs_reserved"]["p_holm"])
 
+    def test_r15_unit_cost_scaling_invariance_with_scaled_window(self):
+        from experiments import v5_r15_controls as r15c
+        from experiments.v5_dep_failover import HA, planning_model
+        from experiments.v5_planner import Planner
+        from vulrg import RiskModel, load_named_scenario
+        from vulrg.optimizer import IncrementalEvaluator, exact_oracle_portfolios, sequential_extend
+        raw = generate(120, 13100)
+        sc = r15c._scenario_for(scenario_from_dict(raw), 13100, HA)
+        model = planning_model(sc, "Pure-EPSS", "VulRG", redundancy_factor=1.0)
+        acts_b = actions_for(sc, "bundle")
+        acts_q = [replace(a, cost=len(a.instances)) for a in acts_b]
+        acts_x = [replace(a, cost=3 * a.cost) for a in acts_q]
+        b_q = budgets_for(acts_q, (0.0, 0.05, 0.10, 0.15, 0.20))
+        b_x = [3 * b for b in b_q]
+
+        p_q = Planner(model, acts_q).run(b_q)
+        p_x_sync = Planner(model, acts_x).run(b_x, tail_budget=36, room_threshold=90)
+        for q_sel, x_sel in zip(p_q, p_x_sync, strict=True):
+            self.assertEqual([a.id for a in q_sel], [a.id for a in x_sel])
+
+        # Exact evaluator and library sequential_extend match under 3x cost scaling with scaled tail_budget
+        ev_q = IncrementalEvaluator(model)
+        ev_x = IncrementalEvaluator(model)
+        lib_q = sequential_extend(ev_q, acts_q, b_q[2])
+        lib_x = sequential_extend(ev_x, acts_x, b_x[2], tail_budget=36, room_threshold=90)
+        self.assertEqual([a.id for a in lib_q], [a.id for a in lib_x])
+        self.assertAlmostEqual(ev_q.marginal(frozenset()).total, ev_x.marginal(frozenset()).total, places=12)
+
+        # Threshold-knapsack exact optimum is invariant to arbitrary positive integer cost scaling on a small scenario
+        small = load_named_scenario("Boutique")
+        m_small = RiskModel(small, replace(CONFIG, prior="Pure-EPSS"))
+        s_acts = actions_for(small, "bundle")
+        s_scaled = [replace(a, cost=3 * a.cost) for a in s_acts]
+        opt_1 = exact_oracle_portfolios(m_small, s_acts, [12])[12]
+        opt_3 = exact_oracle_portfolios(m_small, s_scaled, [36])[36]
+        self.assertEqual(sorted(a.id for a in opt_1), sorted(a.id for a in opt_3))
+

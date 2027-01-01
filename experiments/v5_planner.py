@@ -319,7 +319,8 @@ class Planner:
                 out.append((-total / price, tie, ids, price, step, total))
         return out
 
-    def run(self, budgets, pair=True, beam=True, mix=None, initial=(), attack=False):
+    def run(self, budgets, pair=True, beam=True, mix=None, initial=(), attack=False,
+            tail_budget=TAIL_BEAM_BUDGET, room_threshold=30):
         mix = self.mix if mix is None else mix
         selected = list(initial)
         state = sum(self.bits[a] for a in selected)
@@ -332,7 +333,8 @@ class Planner:
                 if room >= sum(self.costs[b.bit_length()-1] for b in pool):
                     chosen = tuple(sorted(b.bit_length()-1 for b in pool))
                 else:
-                    chosen = self._extend(state, pool, room, pair, beam, mix, attack)
+                    chosen = self._extend(state, pool, room, pair, beam, mix, attack,
+                                          tail_budget=tail_budget, room_threshold=room_threshold)
                 for i in chosen:
                     state |= 1 << i
                     selected.append(self.actions[i])
@@ -340,7 +342,8 @@ class Planner:
             plans.append(tuple(selected))
         return plans
 
-    def _extend(self, state, pool, room, pair, beam, mix, attack):
+    def _extend(self, state, pool, room, pair, beam, mix, attack,
+                tail_budget=TAIL_BEAM_BUDGET, room_threshold=30):
         first = self.candidates(state, room, pair, mix, pool, attack)
         if not first:
             return ()
@@ -365,8 +368,8 @@ class Planner:
             return greedy_plan[2]
         best = min(first, key=lambda x: (-x[5], x[3], x[2]))
         plans = [greedy_plan, (best[5], best[3], best[2], state | best[4])]
-        prefix = greedy(room - TAIL_BEAM_BUDGET) if (
-            room > TAIL_BEAM_BUDGET and (len(pool) > EXHAUSTIVE_INVENTORY or room > 30)
+        prefix = greedy(room - tail_budget) if (
+            room > tail_budget and (len(pool) > EXHAUSTIVE_INVENTORY or room > room_threshold)
         ) else (0., 0, (), state)
         gain, spent, ids, start = prefix
         tail = {b for b in pool if not b & start}

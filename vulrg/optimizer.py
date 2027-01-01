@@ -476,14 +476,16 @@ def _best_step(evaluator, remaining, available_budget, synergy):
     return () if best is None else best[3]
 
 
-def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=True):
+def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=True,
+                      tail_budget=TAIL_BEAM_BUDGET, room_threshold=30):
     """Extend a portfolio within a cumulative integer budget; advances evaluator.
 
     A cheap action can block a costlier one. Even with unit costs and bundles disabled,
     non-submodular network exposure can reward cutting several routes together.
     With ``guard=True``, the ratio-greedy rollout always competes with the best single
     step and a cost-bucketed beam search. Ties at 14 decimal places favor lower cost,
-    then sorted action IDs.
+    then sorted action IDs. ``tail_budget`` and ``room_threshold`` are denominated in
+    the action list's integer cost units.
     """
     selected = tuple(used)
     available_budget = budget - _cost(selected)
@@ -497,12 +499,12 @@ def sequential_extend(evaluator, actions, budget, used=(), synergy=True, guard=T
     extensions = [_ratio_extend(evaluator.fork(evaluator.state), remaining, available_budget, synergy)]
     if guard:
         extensions.append(_best_step(evaluator, remaining, available_budget, synergy))
-        if ((len(remaining) <= EXHAUSTIVE_INVENTORY and available_budget <= 30)
-                or available_budget <= TAIL_BEAM_BUDGET):
+        if ((len(remaining) <= EXHAUSTIVE_INVENTORY and available_budget <= room_threshold)
+                or available_budget <= tail_budget):
             extensions.append(_bucketed_beam_extend(evaluator, remaining, available_budget, synergy=synergy))
         else:
             prefix_fork = evaluator.fork(evaluator.state)
-            prefix = _ratio_extend(prefix_fork, remaining, available_budget - TAIL_BEAM_BUDGET, synergy)
+            prefix = _ratio_extend(prefix_fork, remaining, available_budget - tail_budget, synergy)
             chosen = set(_ids(prefix))
             tail_open = [action for action in remaining if action.id not in chosen]
             tail_room = available_budget - _cost(prefix)
