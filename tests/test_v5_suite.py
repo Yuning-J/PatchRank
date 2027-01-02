@@ -762,3 +762,15 @@ class ReviewControlsTests(unittest.TestCase):
         }
         self.assertEqual(changed_cids, {"a0006.service", "a0084.service"})
 
+    def test_r20_controls_schemas_and_rates(self):
+        from experiments import v5_r20_controls as r20c
+        self.assertEqual(r20c.DECAYS, (0.86, 0.90, 0.95, 1.00))
+        self.assertAlmostEqual(r20c.FAILOVER_REGIMES[-1][-1], 1.0)
+        bout = r20c._boutique_measured_eval()
+        self.assertEqual(len(bout["rows"]), 8)
+        self.assertAlmostEqual(bout["measured_rates"]["B_pc_outage"], 0.766, places=4)
+        base = scenario_from_dict(generate(120, 13100))
+        sc_alt = r20c._scenario_for(base, 13100, "alt_spof")
+        hs = r20c._hub_unpatched_stats(sc_alt, r20c.SUPPLIER_COMPONENTS["alt_spof"], 13100)
+        self.assertTrue(0.0 < hs["enet"] < 0.2 and 0.0 < hs["m3_off"] < 1.0)
+
