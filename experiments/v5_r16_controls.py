@@ -21,16 +21,16 @@ import networkx as nx
 import numpy as np
 
 from data.scenarios.synthetic_generator import generate
+from experiments.architecture import _matched_scenario
 from experiments.evaluation import budgets_for
-from experiments.v5_arch_noise import FAULTS
+from experiments.v5_arch_noise import FAULTS, outcomes
 from experiments.v5_c1_c3 import EPSS
-from experiments.v5_config import EXP_NO_DEP, MAIN
+from experiments.v5_config import EXP_NO_DEP, MAIN, OFF_PATH_DESIGNS, ON_PATH_DESIGNS
 from experiments.v5_dep_failover import (
     HA,
     SPLITS,
     evaluate_plans,
     planning_model,
-    project,
     with_phi,
 )
 from experiments.v5_planner import Planner
@@ -41,7 +41,8 @@ from experiments.v5_suite import write_payload
 from vulrg import actions_for
 from vulrg.scenario import Dependency, scenario_from_dict
 
-CACHE_DIR = Path(__file__).resolve().parents[1] / "results/.v5/r16-ctrl-v2"
+CACHE_DIR = Path(__file__).resolve().parents[1] / "results/.v5/r16-ctrl-v3"
+NONREDUNDANT_DESIGNS = tuple(d for d in ON_PATH_DESIGNS + OFF_PATH_DESIGNS if "redundant" not in d)
 
 
 def _ckpt_path(job):
@@ -131,12 +132,16 @@ def _seed_worker(job):
         p_o = {
             MAIN: Planner(m_o_v, acts_o).run(b_o),
             EXP_NO_DEP: Planner(m_o_n, acts_o).run(b_o),
+            f"{EXP_NO_DEP}@vphi": Planner(with_phi(m_o_n, m_o_v.phi), acts_o).run(b_o),
+            f"{MAIN}@nphi": Planner(with_phi(m_o_v, m_o_n.phi), acts_o).run(b_o),
         }
         p_a = {
             MAIN: Planner(m_a_v, acts_a).run(b_a),
             EXP_NO_DEP: Planner(m_a_n, acts_a).run(b_a),
             f"{MAIN}@orig_phi": Planner(m_a_v_fix, acts_a).run(b_a),
             f"{EXP_NO_DEP}@orig_phi": Planner(m_a_n_fix, acts_a).run(b_a),
+            f"{EXP_NO_DEP}@vphi": Planner(with_phi(m_a_n, m_a_v.phi), acts_a).run(b_a),
+            f"{MAIN}@nphi": Planner(with_phi(m_a_v, m_a_n.phi), acts_a).run(b_a),
         }
         row_o = evaluate_plans(seed, sc_orig, acts_o, b_o, {EPSS: p_o})
         row_a = evaluate_plans(seed, sc_alt, acts_a, b_a, {EPSS: p_a})
@@ -146,13 +151,51 @@ def _seed_worker(job):
                 orig_base_l=float(row_o["curves"][mod][EPSS, MAIN][0][1]),
                 orig_v_l=float(row_o["curves"][mod][EPSS, MAIN][idx10][1]),
                 orig_n_l=float(row_o["curves"][mod][EPSS, EXP_NO_DEP][idx10][1]),
+                orig_n_vphi_l=float(row_o["curves"][mod][EPSS, f"{EXP_NO_DEP}@vphi"][idx10][1]),
+                orig_v_nphi_l=float(row_o["curves"][mod][EPSS, f"{MAIN}@nphi"][idx10][1]),
                 alt_base_l=float(row_a["curves"][mod][EPSS, MAIN][0][1]),
                 alt_v_l=float(row_a["curves"][mod][EPSS, MAIN][idx10][1]),
                 alt_n_l=float(row_a["curves"][mod][EPSS, EXP_NO_DEP][idx10][1]),
                 alt_v_fix_l=float(row_a["curves"][mod][EPSS, f"{MAIN}@orig_phi"][idx10][1]),
                 alt_n_fix_l=float(row_a["curves"][mod][EPSS, f"{EXP_NO_DEP}@orig_phi"][idx10][1]),
+                alt_n_vphi_l=float(row_a["curves"][mod][EPSS, f"{EXP_NO_DEP}@vphi"][idx10][1]),
+                alt_v_nphi_l=float(row_a["curves"][mod][EPSS, f"{MAIN}@nphi"][idx10][1]),
             )
         fixed_layout[sname] = obs
+
+    # 1b. Common-Phi factorial across the 9 original nonredundant shared designs (10% EPSS M3)
+    common_nonred = {}
+    b_grid_10 = (0.0, 0.10)
+    for dname in NONREDUNDANT_DESIGNS:
+        sc_d = _matched_scenario(base, seed, dname, 8)
+        acts_d = actions_for(sc_d, "instance")
+        buds_d = budgets_for(acts_d, b_grid_10)
+        m_dv = planning_model(sc_d, EPSS, MAIN)
+        m_dn = planning_model(sc_d, EPSS, EXP_NO_DEP)
+        plans_d = {
+            MAIN: Planner(m_dv, acts_d).run(buds_d),
+            EXP_NO_DEP: Planner(m_dn, acts_d).run(buds_d),
+            f"{EXP_NO_DEP}@vphi": Planner(with_phi(m_dn, m_dv.phi), acts_d).run(buds_d),
+            f"{MAIN}@nphi": Planner(with_phi(m_dv, m_dn.phi), acts_d).run(buds_d),
+        }
+        _, m3_fn = next(outcomes(sc_d, seed))
+        unique_sets = {frozenset(a.id for a in p[1]) for p in plans_d.values()} | {frozenset()}
+        set_list = list(unique_sets)
+        vals = m3_fn(set_list)
+        by_set = {s: vals[i] for i, s in enumerate(set_list)}
+        b_c, b_l = by_set[frozenset()]
+        v_c, v_l = by_set[frozenset(a.id for a in plans_d[MAIN][1])]
+        n_c, n_l = by_set[frozenset(a.id for a in plans_d[EXP_NO_DEP][1])]
+        nv_c, nv_l = by_set[frozenset(a.id for a in plans_d[f"{EXP_NO_DEP}@vphi"][1])]
+        vn_c, vn_l = by_set[frozenset(a.id for a in plans_d[f"{MAIN}@nphi"][1])]
+        common_nonred[dname] = dict(
+            phi_v=float(m_dv.phi), phi_n=float(m_dn.phi),
+            base_c=float(b_c), base_l=float(b_l),
+            own_v_c=float(v_c), own_v_l=float(v_l),
+            own_n_c=float(n_c), own_n_l=float(n_l),
+            vphi_n_c=float(nv_c), vphi_n_l=float(nv_l),
+            nphi_v_c=float(vn_c), nphi_v_l=float(vn_l),
+        )
 
     # 2. Beam vs. Ratio-Greedy divergence under Q (4-Replica HA, 10% EPSS)
     ha_sc = _scenario_for(base, seed, HA)
@@ -187,7 +230,7 @@ def _seed_worker(job):
         ratio_l_faulty=float(faulty_q["curves"]["M3"][EPSS, "ratio"][idx10][1]),
     )
 
-    return dict(seed=seed, fixed_layout=fixed_layout, q_beam_vs_ratio=q_div)
+    return dict(seed=seed, fixed_layout=fixed_layout, common_nonred=common_nonred, q_beam_vs_ratio=q_div)
 
 
 def _run_parallel(jobs, workers, resume=False):
@@ -300,10 +343,58 @@ def main():
             faulty_l=paired(float(d_l_f.sum() / base_l_f.sum()), (draws @ d_l_f) / (draws @ base_l_f)),
         ))
 
+    # 3. Summarize common-Phi scale sensitivity across 9 original nonredundant designs + 6 matched M3 drops
+    common_nonred_rows = []
+    for sp, seeds in SPLITS.items():
+        s_list = list(seeds)
+        draws = weights(tuple(s_list))
+        for dname in NONREDUNDANT_DESIGNS:
+            rows_d = [by_seed[s]["common_nonred"][dname] for s in s_list]
+            base_l = np.array([r["base_l"] for r in rows_d])
+            base_c = np.array([r["base_c"] for r in rows_d])
+            phi_ratios = [r["phi_v"] / r["phi_n"] for r in rows_d]
+            out_d = dict(split=sp, design=dname, phi_ratio_mean=float(np.mean(phi_ratios)))
+            for mode, vk, nk, vck, nck in (
+                ("each_own", "own_v_l", "own_n_l", "own_v_c", "own_n_c"),
+                ("both_vulrg_phi", "own_v_l", "vphi_n_l", "own_v_c", "vphi_n_c"),
+                ("both_nodep_phi", "nphi_v_l", "own_n_l", "nphi_v_c", "own_n_c"),
+            ):
+                dl = np.array([r[nk] - r[vk] for r in rows_d])
+                dc = np.array([r[vck] - r[nck] for r in rows_d])
+                out_d[mode] = dict(
+                    loss_reduction=paired(float(dl.sum() / base_l.sum()), (draws @ dl) / (draws @ base_l)),
+                    compromise_delta=paired(float(dc.sum() / base_c.sum()), (draws @ dc) / (draws @ base_c)),
+                )
+            common_nonred_rows.append(out_d)
+
+    common_matched_rows = []
+    for sp, seeds in SPLITS.items():
+        s_list = list(seeds)
+        draws = weights(tuple(s_list))
+        for sname in ("Set1", "Set2"):
+            rows_m = [by_seed[s]["fixed_layout"][sname]["M3"] for s in s_list]
+            ob = np.array([r["orig_base_l"] for r in rows_m])
+            ab = np.array([r["alt_base_l"] for r in rows_m])
+            entry = dict(split=sp, consumer_set=sname, model="M3")
+            for mode, ov, on, av, an in (
+                ("each_own", "orig_v_l", "orig_n_l", "alt_v_l", "alt_n_l"),
+                ("both_vulrg_phi", "orig_v_l", "orig_n_vphi_l", "alt_v_l", "alt_n_vphi_l"),
+                ("both_nodep_phi", "orig_v_nphi_l", "orig_n_l", "alt_v_nphi_l", "alt_n_l"),
+            ):
+                od = np.array([r[on] - r[ov] for r in rows_m])
+                ad = np.array([r[an] - r[av] for r in rows_m])
+                entry[mode] = paired(
+                    float(od.sum() / ob.sum() - ad.sum() / ab.sum()),
+                    (draws @ od) / (draws @ ob) - (draws @ ad) / (draws @ ab),
+                )
+            common_matched_rows.append(entry)
+
     payload = dict(
         extension_version="5.8-ext",
-        verification=dict(matched_graphs_validated=len(all_seeds) * 4),
+        verification=dict(matched_graphs_validated=len(all_seeds) * 4, common_phi_units=len(all_seeds) * 13),
         fixed_consumer_layout=fixed_layout_rows,
+        common_phi_nonredundant=common_nonred_rows,
+        common_phi_matched=common_matched_rows,
         q_beam_vs_ratio=dict(
             total_seeds=len(all_seeds),
             strict_obj_improved=strict_improve,
