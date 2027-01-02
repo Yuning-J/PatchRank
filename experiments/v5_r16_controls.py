@@ -41,7 +41,7 @@ from experiments.v5_suite import write_payload
 from vulrg import actions_for
 from vulrg.scenario import Dependency, scenario_from_dict
 
-CACHE_DIR = Path(__file__).resolve().parents[1] / "results/.v5/r16-ctrl-v3"
+CACHE_DIR = Path(__file__).resolve().parents[1] / "results/.v5/r16-ctrl-v4"
 NONREDUNDANT_DESIGNS = tuple(d for d in ON_PATH_DESIGNS + OFF_PATH_DESIGNS if "redundant" not in d)
 
 
@@ -164,8 +164,10 @@ def _seed_worker(job):
         fixed_layout[sname] = obs
 
     # 1b. Common-Phi factorial across the 9 original nonredundant shared designs (10% EPSS M3)
+    # Match main S11 sequential 0% -> 5% -> 10% planning trajectory (352 unit-cost findings -> 0, 17, 35 slots).
     common_nonred = {}
-    b_grid_10 = (0.0, 0.10)
+    b_grid_10 = (0.0, 0.05, 0.10)
+    idx_seq_10 = b_grid_10.index(0.10)
     for dname in NONREDUNDANT_DESIGNS:
         sc_d = _matched_scenario(base, seed, dname, 8)
         acts_d = actions_for(sc_d, "instance")
@@ -179,15 +181,15 @@ def _seed_worker(job):
             f"{MAIN}@nphi": Planner(with_phi(m_dv, m_dn.phi), acts_d).run(buds_d),
         }
         _, m3_fn = next(outcomes(sc_d, seed))
-        unique_sets = {frozenset(a.id for a in p[1]) for p in plans_d.values()} | {frozenset()}
+        unique_sets = {frozenset(a.id for a in p[idx_seq_10]) for p in plans_d.values()} | {frozenset()}
         set_list = list(unique_sets)
         vals = m3_fn(set_list)
         by_set = {s: vals[i] for i, s in enumerate(set_list)}
         b_c, b_l = by_set[frozenset()]
-        v_c, v_l = by_set[frozenset(a.id for a in plans_d[MAIN][1])]
-        n_c, n_l = by_set[frozenset(a.id for a in plans_d[EXP_NO_DEP][1])]
-        nv_c, nv_l = by_set[frozenset(a.id for a in plans_d[f"{EXP_NO_DEP}@vphi"][1])]
-        vn_c, vn_l = by_set[frozenset(a.id for a in plans_d[f"{MAIN}@nphi"][1])]
+        v_c, v_l = by_set[frozenset(a.id for a in plans_d[MAIN][idx_seq_10])]
+        n_c, n_l = by_set[frozenset(a.id for a in plans_d[EXP_NO_DEP][idx_seq_10])]
+        nv_c, nv_l = by_set[frozenset(a.id for a in plans_d[f"{EXP_NO_DEP}@vphi"][idx_seq_10])]
+        vn_c, vn_l = by_set[frozenset(a.id for a in plans_d[f"{MAIN}@nphi"][idx_seq_10])]
         common_nonred[dname] = dict(
             phi_v=float(m_dv.phi), phi_n=float(m_dn.phi),
             base_c=float(b_c), base_l=float(b_l),
